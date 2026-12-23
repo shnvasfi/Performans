@@ -43,6 +43,7 @@ GitHub'ın sayfaları İngilizcedir; düğme adları aşağıda aynen yazılıd�
 - **Yedek:** *Yönetim › Ayarlar › Veri dosyasını indir.* Düzenli indirip güvenli bir yerde saklayın; bu dosya herkesin değerlendirmesini açık olarak içerir, kimseyle paylaşmayın.
 - **Logo:** firma logosu uygulamada hazır gelir. *Yönetim › Ayarlar*'dan başka bir logo yüklenebilir; "Firma logosuna dön" ile hazır logoya geri dönülür.
 - **Uygulamayı güncellemek:** değişen dosyaları uygulama deposuna yeniden yükleyin (*Add file › Upload files*, aynı adlı dosyanın üzerine yazılır). Cihazlar yeni sürümü sonraki açılışta alır.
+- **Sürüm numarası:** üst çubukta kurum adının yanında ve giriş ekranının altında yazar (ör. *v12*). Uygulama açıkken yeni bir sürüm yüklenirse ekranın üstünde "Uygulamanın yeni sürümü hazır" uyarısı çıkar; **Yenile**'ye basmak yeterlidir.
 
 ## Bilmeniz gerekenler
 

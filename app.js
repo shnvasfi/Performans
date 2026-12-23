@@ -29,6 +29,10 @@ const GH = window.PDGh ? PDGh.device({ get: k => LS.get(k, null), set: (k, v) =>
    (herkes aynı erişim anahtarını kullanır). Bu yüzden değişiklikler cihazda hemen (şifreli) saklanır, depoya ise toplu gönderilir:
    20 sn duraklayınca, art arda en çok 5 dakikada bir, en geç 6 dakikada. Formdan çıkınca ve imzalayınca beklemeden gönderilir. */
 const GH_QUIET = 20000, GH_GAP = 300000, GH_MAX = 360000, GH_POLL = 120000;
+/* Sürüm numarası: her yayında bir artar ve sw.js'teki önbellek adıyla ("pd-v" + aynı sayı) BİRLİKTE değiştirilir. Ekranda "v12" gibi
+   görünür; uygulama, yayındaki sw.js'e bakarak daha yeni bir sürüm olup olmadığını kendisi denetler (aşağıda: checkVersion). */
+const VERSION = 12;
+const verTxt = () => 'v' + VERSION;
 
 /* ---------- Altyapı ---------- */
 function localDb() { const db = LS.get('pd_localdb') || PDSeed(); C.normForms(db.forms); return db; }
@@ -163,6 +167,24 @@ function paintSync() {
 }
 let toastT;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 3800); }
+/* Sürüm denetimi: yayındaki sw.js'in önbellek adı sürüm numarasını taşır. Açık olan sayfa ondan eskiyse (uygulama güncellenmiş,
+   sayfa henüz yenilenmemiş) üstte "yeni sürüm hazır" uyarısı çıkar. En çok 10 dakikada bir bakılır; çevrimdışıyken sessizce geçilir. */
+let NEWVER = 0, verAt = 0;
+async function checkVersion() {
+  if (location.protocol.indexOf('http') !== 0 || Date.now() - verAt < 600000) return;
+  verAt = Date.now();
+  try {
+    const r = await fetch('sw.js', { cache: 'no-store' }); if (!r.ok) return;
+    const m = /pd-v(\d+)/.exec(await r.text()), n = m ? +m[1] : 0;
+    if (n > VERSION && n !== NEWVER) { NEWVER = n; paintUpdate(); }
+  } catch (e) { verAt = 0; }
+}
+function paintUpdate() {
+  let b = $('#upd');
+  if (!NEWVER) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement('div'); b.id = 'upd'; b.setAttribute('role', 'status'); document.body.appendChild(b); }
+  b.innerHTML = '<span>Uygulamanın yeni sürümü hazır (v' + NEWVER + '). Sizdeki: ' + verTxt() + '</span><button class="btn red sm" data-a="update">Yenile</button>';
+}
 function modal(html) { const m = $('#modal'); m.innerHTML = '<div class="mbox">' + html + '</div>'; m.hidden = false; }
 function closeModal() { $('#modal').hidden = true; $('#modal').innerHTML = ''; LINKS = null; }
 /* Evet / hayır sorusu. Tarayıcının kendi onay penceresi yerine uygulama içi pencere kullanılır: her tarayıcıda
@@ -335,7 +357,7 @@ function vGhLogin() {
     else body = '<h2>Hesabınızı seçin</h2>' + note + '<p class="sub">Bu cihazda birden fazla hesap kurulu.</p><div class="grid">' +
       accs.map(x => '<button class="rolec" data-a="ghpick" data-id="' + esc(x.id) + '"><span class="av">' + esc(initials(x.name)) + '</span><span><span class="n">' + esc(x.name) + '</span><small>' + esc((x.org.company || '') + ' · ' + (x.title || '')) + '</small></span></button>').join('') + '</div>';
   }
-  return heroHtml(s) + '<div class="login"><div class="panel">' + body + '</div><div class="foot">' + foot + '</div></div>';
+  return heroHtml(s) + '<div class="login"><div class="panel">' + body + '</div><div class="foot">' + foot + '<br><span class="ver">Sürüm ' + verTxt() + '</span></div></div>';
 }
 /* İlk kurulum sihirbazı (bölüm müdürü): 1 hazırlık · 2 depo ve anahtar · 3 veriler · 4 PIN */
 function vWizard() {
@@ -420,7 +442,7 @@ function vLogin() {
     }
   }
   return heroHtml(s) + '<div class="login"><div class="panel">' + body + '</div>' +
-    '<div class="foot">' + (MODE === 'local' ? 'Tek cihaz kullanımı – veriler yalnızca bu cihazda tutulur, kimseyle paylaşılmaz' + (STATIC ? '<br><button class="link" data-a="ghhome">‹ Başlangıç ekranına dön</button>' : '') : (ONLINE ? 'Sunucuya bağlı' : 'Çevrimdışı – daha önce giriş yapılan hesaplar kullanılabilir')) + '</div></div>';
+    '<div class="foot">' + (MODE === 'local' ? 'Tek cihaz kullanımı – veriler yalnızca bu cihazda tutulur, kimseyle paylaşılmaz' + (STATIC ? '<br><button class="link" data-a="ghhome">‹ Başlangıç ekranına dön</button>' : '') : (ONLINE ? 'Sunucuya bağlı' : 'Çevrimdışı – daha önce giriş yapılan hesaplar kullanılabilir')) + '<br><span class="ver">Sürüm ' + verTxt() + '</span></div></div>';
 }
 
 /* --- Ana sayfa --- */
@@ -452,7 +474,7 @@ function vHome() {
   // Çalışan, öz değerlendirmesini kimlerin görebildiğini bilsin (kendi görevi dışındaki yetkili görevler).
   const seers = cfg().roles.filter(r => r.id !== me.roleId && (r.admin || (r.seesSelf || []).includes(me.roleId))).map(r => r.name);
   const seerTxt = seers.length > 1 ? seers.slice(0, -1).join(', ') + ' ve ' + seers[seers.length - 1] : seers[0];
-  let h = topbar(st().appTitle, st().company + ' · ' + year(), null,
+  let h = topbar(st().appTitle, st().company + ' · ' + year() + ' · ' + verTxt(), null,
     (isAdmin() ? '<button class="tbtn" data-a="admin">Yönetim</button>' : '') + '<button class="tbtn" data-a="menu">☰</button>');
   h += '<div class="wrap"><div class="hello"><div class="ring" style="--p:' + (ts.length ? done / ts.length * 100 : 0) + '"><span>' + done + '/' + ts.length + '</span></div><div><h1>Merhaba, ' + esc(me.name.split(' ')[0]) + '</h1><p>' + esc(me.title || roleOf(me).name) + ' · ' + year() + ' performans değerlendirmesi</p></div></div>';
   if (MODE === 'gh') {
@@ -725,7 +747,7 @@ function vPrint() {
 const TABS = [['ozet', 'Genel bakış'], ['personel', 'Personel'], ['gorevler', 'Görevler'], ['formlar', 'Formlar'], ['ayarlar', 'Ayarlar']];
 function vAdmin() {
   if (!D) { D = C.clone(cfg()); C.normForms(D.forms); if (!D.settings.hr) D.settings.hr = C.clone(C.HR); Ddirty = false; }
-  let h = topbar('Yönetim', st().company + ' · ' + year(), 'home') + '<div class="tabs">' + TABS.map(([k, t]) => '<button class="' + (V.tab === k ? 'on' : '') + '" data-a="tab" data-tab="' + k + '">' + t + '</button>').join('') + '</div><div class="wrap wide">';
+  let h = topbar('Yönetim', st().company + ' · ' + year() + ' · ' + verTxt(), 'home') + '<div class="tabs">' + TABS.map(([k, t]) => '<button class="' + (V.tab === k ? 'on' : '') + '" data-a="tab" data-tab="' + k + '">' + t + '</button>').join('') + '</div><div class="wrap wide">';
   if (MODE === 'gh' && !ghRoot()) h += '<div class="note info">' + esc(PDGh.MSG.root) + ' Bu ekranları görüntüleyebilirsiniz.</div>';
   h += { ozet: aOzet, personel: aPersonel, gorevler: aGorevler, formlar: aFormlar, ayarlar: aAyarlar }[V.tab]();
   h += '</div><div class="savebar' + (Ddirty ? ' on' : '') + '" id="savebar"><div class="in"><span>Kaydedilmemiş değişiklikler var</span><span class="sp"></span><button class="btn ghost sm" data-a="discard">Vazgeç</button><button class="btn red sm" data-a="savecfg">Kaydet</button></div></div>';
@@ -747,13 +769,15 @@ function aOzet() {
   const ppl = cfg().people.filter(p => p.active);
   const nSigned = ppl.filter(p => signed(p.id)).length;
   let h = '<div class="row" style="margin:6px 0 14px"><div><h1 style="font-size:20px">' + year() + ' değerlendirme durumu</h1><p style="color:var(--mute);font-size:14px">' + nSigned + ' / ' + ppl.length + ' kişi formlarını imzalayıp gönderdi</p></div><span class="sp"></span><button class="btn ghost sm" data-a="csv">Excel\'e aktar (CSV)</button></div>';
-  h += '<div class="tblw"><table class="t"><tr><th>Personel</th><th>Öz değerlendirme</th><th>Yönetici değerlendirmeleri</th><th>Yöneticilik puanı</th><th>İmza</th></tr>';
+  h += '<div class="note info" style="margin-bottom:12px">Ayrıntıyı görmek, imzayı kaldırmak' + (canDelRec() ? ' ya da bir <b>değerlendirmeyi silmek</b>' : '') + ' için kişinin satırına dokunun.</div>';
+  h += '<div class="tblw"><table class="t"><tr><th>Personel</th><th>Öz değerlendirme</th><th>Yönetici değerlendirmeleri</th><th title="Ekibindeki kişilerin “Yöneticimi değerlendir” formuyla verdiği puanların ortalaması. Yalnızca bölüm müdürü görür.">Ekibinin verdiği puan</th><th>İmza</th></tr>';
   for (const r of cfg().roles) {
     const g = ppl.filter(p => p.roleId === r.id); if (!g.length) continue;
     h += '<tr class="grpr"><td colspan="5">' + esc(r.name) + '</td></tr>';
     for (const p of g) {
       const self = recsAbout(p.id, 'self')[0], downs = recsAbout(p.id, 'down'), ua = upAvg(p.id);
-      h += '<tr class="clk" data-a="person" data-id="' + p.id + '"><td><b>' + esc(p.name) + '</b><br><small style="color:var(--mute)">' + esc(p.title || '') + '</small></td><td>' + (self ? evBadge(self) : '<span class="pill">Yok</span>') + '</td><td>' + (downs.map(evBadge).join('') || '<span class="pill">Yok</span>') + '</td><td>' + (ua ? '<b class="scr">' + fmt(ua.avg) + '</b> ' + gradeHtml(ua.avg) + ' <small style="color:var(--mute)">(' + ua.n + ' kişi)</small>' : '–') + '</td><td>' + (signed(p.id) ? '<span class="pill done">' + fdate(subOf(p.id).signedAt) + '</span>' : '<span class="pill">Bekliyor</span>') + '</td></tr>';
+      const upWip = recsAbout(p.id, 'up').length - (ua ? ua.n : 0);          // "Yöneticimi değerlendir" formuna başlamış ama bitirmemiş kişi sayısı
+      h += '<tr class="clk" data-a="person" data-id="' + p.id + '"><td><b>' + esc(p.name) + '</b><br><small style="color:var(--mute)">' + esc(p.title || '') + '</small></td><td>' + (self ? evBadge(self) : '<span class="pill">Yok</span>') + '</td><td>' + (downs.map(evBadge).join('') || '<span class="pill">Yok</span>') + '</td><td>' + ((ua ? '<b class="scr">' + fmt(ua.avg) + '</b> ' + gradeHtml(ua.avg) + ' <small style="color:var(--mute)">(' + ua.n + ' kişi)</small>' : '') + (upWip > 0 ? (ua ? '<br>' : '') + '<span class="pill wip">' + upWip + ' kişi dolduruyor</span>' : '') || '–') + '</td><td>' + (signed(p.id) ? '<span class="pill done">' + fdate(subOf(p.id).signedAt) + '</span>' : '<span class="pill">Bekliyor</span>') + '</td></tr>';
     }
   }
   return h + '</table></div><p class="foot">Ayrıntı ve karşılaştırma için bir satıra dokunun.</p>';
@@ -763,7 +787,7 @@ function vPerson() {
   let h = topbar(p.name, p.title || roleOf(p).name, 'adminback') + '<div class="wrap wide">';
   h += '<div class="row" style="margin-bottom:12px"><span class="pill ' + (signed(p.id) ? 'done' : '') + '">' + (signed(p.id) ? 'İmzaladı: ' + fdate(subOf(p.id).signedAt) : 'Henüz imzalamadı') + '</span>' + (signed(p.id) ? '<button class="btn ghost sm" data-a="reopen" data-id="' + p.id + '">İmzayı kaldır / formları yeniden aç</button>' : '') + '</div>';
   // Sil: deneme amaçlı ya da yanlış kişi adına doldurulmuş değerlendirmeler için (GitHub kullanımında yalnızca kurulumu yapan bölüm müdürü)
-  const canDel = isAdmin() && (MODE !== 'gh' || ghRoot());
+  const canDel = canDelRec();
   const rowsFor = (list, label) => list.map(r => '<div class="pcard"><button class="main" data-a="open" data-type="' + r.type + '" data-id="' + r.about + '" data-by="' + r.by + '"><span class="av">' + esc(initials((person(r.by) || {}).name)) + '</span><span class="pinfo"><b>' + label + '</b><small>Değerlendiren: ' + esc((person(r.by) || {}).name) + ' · ' + fdate(r.at) + '</small></span>' + evBadge(Object.assign({}, r, { type: r.type })).replace(/<small>.*?<\/small> /, '') + '</button><button class="side" data-a="pdf" data-type="' + r.type + '" data-id="' + r.about + '" data-by="' + r.by + '">PDF</button>' +
     (canDel ? '<button class="side del" data-a="delrec" data-k="' + esc(r.k) + '" title="Bu değerlendirmeyi sil">Sil</button>' : '') + '</div>').join('');
   h += '<div class="step"><h2>Bu kişi hakkındaki değerlendirmeler</h2>' + (rowsFor(self ? [self] : [], 'Öz değerlendirme') + rowsFor(downs, 'Yönetici değerlendirmesi') || '<div class="note info">Henüz değerlendirme yok.</div>') + '</div>';
@@ -792,7 +816,7 @@ function vPerson() {
   }
   const uf = cfg().forms[st().upFormId];
   if (ups.length && uf) {
-    h += '<div class="step"><h2>Ekibinin bu yönetici için değerlendirmesi (' + ups.length + ')</h2>' + rowsFor(ups, 'Yönetici değerlendirmesi (aşağıdan yukarı)') + '<div class="tblw"><table class="t cmp"><tr><th>Soru ve maddeleri</th>' + LTR.map(L => '<th><span class="gr ' + L + '">' + L + '</span></th>').join('') + '<th>Ort.</th></tr>';
+    h += '<div class="step"><h2>Ekibinin bu yönetici için değerlendirmesi (' + ups.length + ')</h2>' + rowsFor(ups, 'Yönetici değerlendirmesi (aşağıdan yukarı)') + '<p class="foot" style="text-align:left;margin:2px 0 10px">Bu değerlendirmeleri yalnızca bölüm müdürü görür; yöneticinin kendisi göremez.</p><div class="tblw"><table class="t cmp"><tr><th>Soru ve maddeleri</th>' + LTR.map(L => '<th><span class="gr ' + L + '">' + L + '</span></th>').join('') + '<th>Ort.</th></tr>';
     for (const sec of uf.sections) for (const it of sec.items) {
       const ms = mds(it);
       if (ms.length > 1 || mName(it, ms[0], 0)) h += '<tr class="grpr"><td colspan="7">' + esc(it.t) + '</td></tr>';
@@ -806,6 +830,8 @@ function vPerson() {
   return h + '</div>';
 }
 const ghRoot = () => !!(S && S.gh && S.gh.root);
+// Değerlendirme silebilir mi: bölüm müdürü (GitHub kullanımında yalnızca kurulumu yapan)
+const canDelRec = () => isAdmin() && (MODE !== 'gh' || ghRoot());
 function aPersonel() {
   const gh = MODE === 'gh', seen = (gh && S.gh && S.gh.seen) || {};
   // GitHub kullanımında PIN yerine kişisel bağlantı: hasPin = bağlantısı üretilmiş · seen = depoda kaydı var (kullanmaya başlamış)
@@ -1319,6 +1345,14 @@ const A = {
     const r = await adminCall('reopen', { personId: p.id, year: year() }); if (!r) return;
     const keep = {}; Object.keys(S.dirty).forEach(k => keep[k] = S.recs[k]); S.recs = {}; r.recs.forEach(x => S.recs[x.k] = x); Object.assign(S.recs, keep); S.signs = r.signs || {}; persist(); render(true); toast('Formlar yeniden açıldı.');
   },
+  /* Yeni sürüme geç ("yeni sürüm hazır" uyarısındaki düğme). Doldurulan formlar cihazda saklıdır; sayfa yeni sürümle yeniden açılır. */
+  async update(el) {
+    if (Ddirty && !(await ask('Kaydedilmemiş yönetim değişiklikleri var. Sayfa yenilenirse bunlar kaybolur. Devam edilsin mi?', 'Evet, yenile'))) return;
+    if (S) persist();
+    if (el) { el.disabled = true; el.textContent = 'Yenileniyor…'; }
+    try { const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null; if (reg) await reg.update(); } catch (e) { }
+    location.reload();
+  },
   /* Bölüm müdürü bir değerlendirmeyi siler (deneme kayıtları, yanlış kişi adına doldurulan form…). Kaydı görebilen herkesten kalkar;
      değerlendirmeyi yapan kişi formu baştan doldurabilir. Kişi formlarını imzaladıysa imzası da kaldırılır. */
   async delrec(el) {
@@ -1411,15 +1445,17 @@ window.addEventListener('hashchange', async () => {
   closeModal(); D = null; Ddirty = false;
   ghOpenLink(l);
 });
-window.addEventListener('online', () => { if (S) { nextTry = 0; sync(); } });
+window.addEventListener('online', () => { checkVersion(); if (S) { nextTry = 0; sync(); } });
 window.addEventListener('offline', () => setOnline(false));
 window.addEventListener('beforeunload', () => flush());
 document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) checkVersion();
   if (document.hidden) flush();
   else if (S && MODE === 'server') sync();
   else if (S && MODE === 'gh' && Date.now() - lastSync > 60000 && Date.now() >= nextTry) sync();
 });
 setInterval(() => {
+  if (!document.hidden) checkVersion();
   if (!S || syncing) return;
   const quiet = V.name === 'home' || (V.name === 'admin' && V.tab === 'ozet' && !Ddirty);        // yeni kayıtların görünmesinin işe yaradığı ekranlar
   if (MODE === 'server') { if (Object.keys(S.dirty).length || quiet) sync(); }
@@ -1435,6 +1471,7 @@ setInterval(() => {
   const link = GH ? GH.parseLink(location.hash) : null;
   if (/[#&]g=/.test(location.hash)) { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { } }     // bağlantı adres çubuğunda ve geçmişte kalmasın
   if (http && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
+  checkVersion();
   if (link) return ghOpenLink(link);
   const ghReady = () => !!GH && GH.accounts().length > 0;
   if (http && LS.get('pd_mode') === 'gh' && ghReady()) { STATIC = true; MODE = 'gh'; BOOT = ghBoot(); V = { name: 'login', step: 'gh' }; return render(); }
