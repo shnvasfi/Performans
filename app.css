@@ -105,6 +105,7 @@ textarea.lnk{font:12.5px/1.4 ui-monospace,Consolas,monospace;word-break:break-al
 .pinfo small{display:block;color:var(--mute);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pcard .side{border:0;border-left:1px solid var(--line);background:none;padding:0 14px;color:var(--ink2);font-size:13px;font-weight:600}
 .pcard .side:hover{background:#f3f4f7}
+.pcard .side.del{color:var(--brand)}.pcard .side.del:hover{background:#fdecef}.pcard .side:disabled{opacity:.6}
 /* Kişi hakkındaki diğer değerlendirmeler (öz, yönetici, sorumlu): kartın altında tam genişlikte şerit; her biri ayrı düğme */
 .pcard{flex-wrap:wrap}
 .pcard .selfrow{flex:0 0 100%;display:flex;flex-wrap:wrap;border-top:1px solid var(--line);background:#f6f9ff}

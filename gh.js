@@ -2,6 +2,7 @@
 
    Depodaki dosyalar
      cfg.json             Ayarlar, formlar, personel (şifreli) + herkesin açık anahtarı. Kurulumu yapan bölüm müdürü ("kurucu") imzalar.
+                          Kurucunun yönergeleri de buradadır: kaldırılan imzalar (reopen) ve silinen değerlendirmeler (del).
      u/<yıl>/<kişi>.json   O kişinin o yılki kayıtları; kişinin kendisi imzalar. İki zarf içerir:
                              a = öz değerlendirme + imza zamanı → kişi, bölüm müdürü ve öz değerlendirmeyi görme yetkisi olan görevler açar
                              b = diğer kayıtlar (ekip ve yönetici değerlendirmeleri, imza) → yalnızca kişi ve bölüm müdürü açar
@@ -253,6 +254,7 @@
     const now = opt.now || (() => Date.now());
     const gap = opt.gap == null ? 400 : opt.gap;
     const pbk = opt.iterations || PBK_IT;
+    const FIX_GAP = 3600000;       // depodaki dosyama geri konmuş "silinmiş" bir kaydı temizlemek için yeniden yazma: en çok saatte bir
     const accts = () => storage.get('pd_gh_accts') || [];
     const acctId = (api, o, r, pid) => C.sha256(((api || '') + '|' + o + '/' + r).toLowerCase()).slice(0, 10) + '.' + pid;
     const mkConn = o => ({ o: String(o.owner || o.o || '').trim(), r: String(o.repo || o.r || '').trim(), br: o.br || o.b || 'main', api: o.api && LOCAL_API.test(o.api) ? o.api : '', t: String(o.token || o.t || '').trim() });
@@ -283,8 +285,11 @@
       return String(base || '').split('#')[0] + '#g=' + b64u(te.encode(JSON.stringify(j)));
     }
 
-    const emptyBig = () => ({ cfg: null, dir: {}, kx: {}, links: {}, root: '', reopen: {}, tok: '', cfgSeq: 0, cfgSha: '', cfgBad: '', files: {}, hand: {}, tree: {}, etag: '', syncAt: 0 });
-    const emptyMine = () => ({ recs: {}, dirty: {}, up: {} });
+    // delSha: silme yönergelerinin (del) hangi ayar dosyasından okunduğu · delFix: kurucuda, depodaki dosyada eksik kalmış yönerge var (geri yazılacak)
+    const emptyBig = () => ({ cfg: null, dir: {}, kx: {}, links: {}, root: '', reopen: {}, del: {}, delSha: '', delFix: 0, tok: '', cfgSeq: 0, cfgSha: '', cfgBad: '', files: {}, hand: {}, tree: {}, etag: '', syncAt: 0 });
+    // Silinen değerlendirmeler için → force: o yılın dosyası hemen (onsuz) yeniden yazılacak · stale: depodaki dosyamda silinmiş bir
+    // kayıt duruyor · fixAt: dosya bu nedenle en son ne zaman yeniden yazıldı
+    const emptyMine = () => ({ recs: {}, dirty: {}, up: {}, force: {}, stale: {}, fixAt: {} });
 
     function session(acct, sec, pk0) {
       const me = acct.pid, conn = mkConn({ o: acct.o, r: acct.r, br: acct.br, api: acct.api, t: sec.t }), cl = client(conn, fetchFn, gap);
@@ -299,6 +304,7 @@
         if (fresh) return;
         try { const b = storage.get('pd_ghs_' + acct.id); if (b) st = Object.assign(emptyBig(), await decJson(lkey, b)); } catch (e) { st = emptyBig(); }
         try { const m = storage.get('pd_ghm_' + acct.id); if (m) mn = Object.assign(emptyMine(), await decJson(lkey, m)); } catch (e) { mn = emptyMine(); }
+        if (applyDel()) await saveMine();
       }
       /* Cihazdaki kopyalar şifreli saklanır: sırlar PIN'le, veriler kişinin gizli tohumundan türeyen anahtarla. */
       async function saveSecrets(pin) {
@@ -316,6 +322,10 @@
       const pubP = p => Object.assign(plainP(p), { hasPin: !!st.dir[p.id] });
       const cfgView = () => ({ settings: st.cfg.settings, departments: st.cfg.departments, roles: st.cfg.roles, forms: st.cfg.forms, people: st.cfg.people.map(pubP) });
       const reTs = (y, pid) => (st.reopen || {})[yKey(y) + '|' + pid] || 0;
+      /* Bölüm müdürünün sildiği değerlendirme mi? Yönerge (st.del: kayıt anahtarı → silinen sürümün zamanı) ayar dosyasıyla, kurucunun
+         imzasıyla gelir. O sürüm ve daha eskileri her cihazda yok sayılır; kişi formu yeniden doldurursa (daha yeni kayıt) geçerlidir. */
+      const delTs = k => (st.del && Object.prototype.hasOwnProperty.call(st.del, k) && +st.del[k]) || 0;
+      const gone = r => { const t = delTs(r.k); return !!t && (r.at || 0) <= t; };
       const hasRecs = y => Object.values(mn.recs).some(r => yKey(r.year) === y);
 
       /* Kimin dosyasını okumam gerekir: bölüm müdürü herkesinkini; diğerleri, öz değerlendirmesini görebildiği görevlerdekileri. */
@@ -354,7 +364,7 @@
       }
       function others() {
         const out = {};
-        const add = r => { if (r.by !== me && canSee(r) && ruleOk(r) && (!out[r.k] || (r.at || 0) > (out[r.k].at || 0))) out[r.k] = r; };
+        const add = r => { if (r.by !== me && !gone(r) && canSee(r) && ruleOk(r) && (!out[r.k] || (r.at || 0) > (out[r.k].at || 0))) out[r.k] = r; };
         for (const f of Object.values(st.files)) for (const part of [f.a, f.b]) if (part) for (const r of part.recs) add(r);
         if (amAdmin()) for (const pid of Object.keys(st.hand)) for (const r of (st.hand[pid].recs || [])) add(r);
         // imzası kaldırılmış (yeniden açılmış) kişi, kendi cihazı eşitlenene kadar da imzasız görünür
@@ -386,7 +396,15 @@
       function knownRecs(pid) {
         let out = (st.hand[pid] || {}).recs || [];
         for (const f of Object.values(st.files)) if (f.by === pid) for (const part of [f.a, f.b]) if (part) out = mergeRecs(out, part.recs);
-        return out;
+        return out.filter(r => !gone(r));
+      }
+      /* Anahtarı verilen kaydın bu cihazda bilinen en yeni sürümü (kendi kaydım, başkasının dosyası ya da devir). */
+      function anyRec(k) {
+        let best = Object.prototype.hasOwnProperty.call(mn.recs, k) ? mn.recs[k] : null;
+        const see = r => { if (r.k === k && (!best || (r.at || 0) > (best.at || 0))) best = r; };
+        for (const f of Object.values(st.files)) for (const part of [f.a, f.b]) if (part) part.recs.forEach(see);
+        for (const h of Object.values(st.hand)) (h.recs || []).forEach(see);
+        return best;
       }
 
       /* ---- Yerel kayıt ----
@@ -399,7 +417,7 @@
         const signedBefore = {};
         for (const r of Object.values(mn.recs)) if (r.type === 'sub' && r.sig) signedBefore[yKey(r.year)] = 1;
         for (const r0 of (list || [])) {
-          if (!basicOk(r0, me)) continue;
+          if (!basicOk(r0, me) || gone(r0)) continue;                                   // silinen sürüm geri gelmez (sunucudaki kuralın aynısı)
           const l = mn.recs[r0.k], newer = !l || (l.at || 0) < (r0.at || 0);
           if (team && ((r0.type === 'down' && !team.some(x => x.id === r0.about)) || (r0.type === 'up' && r0.about !== my.managerId))) { rejected.push(r0.k); continue; }
           if (r0.type !== 'sub' && signedBefore[yKey(r0.year)]) { if (newer) rejected.push(r0.k); continue; }
@@ -428,11 +446,18 @@
         try { plain = await open(body.c, me, keys.e, 'cfg.json|c'); } catch (e) { st.cfgBad = rs; return false; }
         if (!plain) throw fail('gone', MSG.closed);
         st.cfg = plain.cfg; C.normForms(st.cfg.forms); st.reopen = plain.reopen || {}; st.tok = plain.tok || '';
+        // Silme yönergeleri hiçbir işlemle geri alınmaz. Kurucunun, uygulamanın eski sürümüyle açık kalmış başka bir cihazı ayarları
+        // kaydederken bunları düşürmüş olabilir: her cihaz bir kez gördüğü yönergeyi korur; kurucu ayrıca bir sonraki eşitlemede
+        // eksikleri dosyaya geri yazar.
+        const del = plain.del && typeof plain.del === 'object' ? plain.del : {};
+        for (const k of Object.keys(st.del || {})) if (!(del[k] >= st.del[k])) { del[k] = st.del[k]; if (body.root === me) st.delFix = 1; }
+        st.del = del; st.delSha = rs;
         st.dir = {}; st.kx = {};
         for (const pid of Object.keys(body.dir)) { st.dir[pid] = { e: body.dir[pid].e, s: body.dir[pid].s }; if (body.root === me) st.kx[pid] = body.dir[pid].kx; }
         st.root = body.root; st.cfgSeq = body.seq; st.cfgSha = rs; st.cfgBad = '';
         if (body.root === me) { try { const l = await open(body.l, me, keys.e, 'cfg.json|l'); st.links = (l && l.ps) || {}; } catch (e) { } }
         for (const x of Object.values(st.files)) if (x.bad) x.rs = '';                     // anahtarlar değişmiş olabilir: doğrulanamayan dosyalara yeniden bak
+        applyDel();
         return true;
       }
       async function pushCfg() {
@@ -442,12 +467,12 @@
         const seq = Math.max(now(), (st.cfgSeq || 0) + 1);
         const body = {
           seq, at: now(), root: me, dir,
-          c: await seal({ cfg: st.cfg, reopen: st.reopen || {}, tok: st.tok || '' }, all.concat([{ id: me, e: keys.pe }]), 'cfg.json|c'),
+          c: await seal({ cfg: st.cfg, reopen: st.reopen || {}, del: st.del || {}, tok: st.tok || '' }, all.concat([{ id: me, e: keys.pe }]), 'cfg.json|c'),
           l: await seal({ ps: st.links }, [{ id: me, e: keys.pe }], 'cfg.json|l'),
         };
         const r = await cl.put('cfg.json', await signFile('cfg.json', me, body, keys.s), st.tree['cfg.json']);
         if (r.conflict) { st.etag = ''; throw fail('busy'); }
-        st.cfgSeq = seq; st.cfgSha = r.sha; st.cfgBad = ''; st.tree['cfg.json'] = r.sha; st.etag = '';
+        st.cfgSeq = seq; st.cfgSha = r.sha; st.cfgBad = ''; st.tree['cfg.json'] = r.sha; st.etag = ''; st.delSha = r.sha; st.delFix = 0;
       }
       async function listTree() {
         const t = await cl.tree(st.etag);
@@ -457,7 +482,8 @@
       async function refreshCfg() {
         const cs = st.tree['cfg.json'], heal = () => amRoot() && st.cfgSeq ? pushCfg() : null;
         if (!cs) { if (!(await heal()) && !st.cfg) throw fail('nocfg'); return; }        // silinmişse kurucu yeniden yükler
-        if (cs === st.cfgSha) return;
+        // delSha farklıysa bu ayar dosyasını uygulamanın eski sürümü okumuş, silme yönergelerini görmemiştir: yeniden okunur
+        if (cs === st.cfgSha && st.delSha === cs) return;
         if (cs === st.cfgBad) { await heal(); return; }
         if (!(await pullCfg())) { await heal(); if (!st.cfg) throw fail('cfg'); }
       }
@@ -500,7 +526,7 @@
       /* Kurucunun bana devrettiği kayıtlar (veri dosyasından gelenler / bağlantım yenilendiyse eski kayıtlarım) benim kaydım olur. */
       function adoptHand() {
         const h = st.hand[me]; if (!h || amRoot()) return;
-        for (const r of (h.recs || [])) { const l = mn.recs[r.k]; if (!l || (r.at || 0) > (l.at || 0)) { mn.recs[r.k] = C.clone(r); mn.dirty[r.k] = 1; } }
+        for (const r of (h.recs || [])) { if (gone(r)) continue; const l = mn.recs[r.k]; if (!l || (r.at || 0) > (l.at || 0)) { mn.recs[r.k] = C.clone(r); mn.dirty[r.k] = 1; } }
       }
       /* Kurucu: devir dosyasını yazar; kayıt kalmadıysa dosyayı siler. */
       async function writeHand(pid, recs) {
@@ -521,6 +547,7 @@
           if (pid === me) { delete st.hand[pid]; continue; }
           const h = st.hand[pid], d = st.dir[pid], path = 'h/' + pid + '.json';
           const left = (h.recs || []).filter(r => {
+            if (gone(r)) return false;                                                            // silinen değerlendirme devredilmez
             const f = st.files[pathOf(r.year, pid)]; if (!f || !d || f.sk !== d.s) return true;   // yalnızca kişinin GÜNCEL anahtarıyla imzaladığı dosya sayılır
             for (const part of [f.a, f.b]) if (part) for (const x of part.recs) if (x.k === r.k && (x.at || 0) >= (r.at || 0)) return false;
             return true;
@@ -563,8 +590,10 @@
           body = JSON.parse(f.b); if (up.seq && body.seq < up.seq) throw 0;
           a = await open(body.a, me, keys.e, path + '|a'); b = await open(body.b, me, keys.e, path + '|b'); if (!a || !b) throw 0;
         } catch (e) { return true; }
-        const remote = {};
-        for (const r of [].concat(a.recs || [], b.recs || [])) if (basicOk(r, me)) remote[r.k] = r;
+        const remote = {}; let stale = false;
+        for (const r of [].concat(a.recs || [], b.recs || [])) if (basicOk(r, me)) { if (gone(r)) stale = true; else remote[r.k] = r; }
+        // Depodaki dosyamda silinmiş bir değerlendirme duruyorsa (stale) dosya onsuz yeniden yazılır; temizse yazmaya gerek kalmaz.
+        if (stale) mn.stale[y] = 1; else { delete mn.stale[y]; delete mn.force[y]; }
         const sk = C.key(y, 'sub', me), rsub = remote[sk], lsub = mn.recs[sk];
         // Başka cihazımda imza atılmış ve bu cihaz bunu bilmiyorduysa, buradaki gönderilmemiş değişiklikler geçersizdir (sunucudaki kuralın aynısı).
         const lockNew = !!(rsub && rsub.sig && !(lsub && lsub.sig) && (!lsub || (rsub.at || 0) > (lsub.at || 0)) && !(reTs(y, me) >= (rsub.signedAt || rsub.at || 1)));
@@ -587,6 +616,16 @@
           const sub = Object.values(mn.recs).find(r => r.type === 'sub' && yKey(r.year) === key.slice(0, i));
           if (sub && sub.sig && (sub.signedAt || sub.at || 1) <= st.reopen[key]) { mn.recs[sub.k] = Object.assign({}, sub, { sig: '', signedAt: 0, at: now() }); mn.dirty[sub.k] = 1; }
         }
+      }
+      /* Bölüm müdürünün sildiği değerlendirmeler cihazdaki kayıtlarımdan çıkar; depodaki dosyam da bir sonraki gönderimde onlarsız
+         yeniden yazılır (mn.force). Kaç kayıt çıkarıldığını döndürür. */
+      function applyDel() {
+        let n = 0;
+        for (const k of Object.keys(mn.recs)) {
+          const r = mn.recs[k]; if (!gone(r)) continue;
+          delete mn.recs[k]; delete mn.dirty[k]; mn.force[yKey(r.year)] = 1; n++;
+        }
+        return n;
       }
 
       /* ---- Eşitleme ---- */
@@ -617,16 +656,26 @@
               if (rs && !(up && up.sha === rs)) { if (await pullMine(y, rejected)) heal[y] = 1; }
               else if (!rs && up) heal[y] = 1;                                                                    // depodan silinmiş
             }
-            adoptHand(); applyReopen();
+            adoptHand(); applyReopen(); applyDel();
             for (const r of Object.values(mn.recs)) ys.add(yKey(r.year));
+            for (const y of Object.keys(mn.force).concat(Object.keys(mn.stale))) ys.add(y);
             if (amRoot()) await tryClean();
+            if (amRoot() && st.delFix) { try { await pushCfg(); } catch (e) { if (e.code !== 'busy') throw e; } }      // eksik kalan silme yönergeleri geri yazılır
             // 3) gönder
             let conflict = false;
             for (const y of ys) {
-              if (!hasRecs(y) || !(heal[y] || needUpload(y))) continue;
+              // Değerlendirme silindiyse dosya onsuz yeniden yazılır; o yıl başka kaydım kalmadıysa depodaki dosya boşaltılır.
+              // Silinmiş kaydı depodaki dosyama, uygulamanın eski sürümüyle açık kalmış başka bir cihazım geri koymuş olabilir (stale):
+              // iki cihaz birbirinin yazdığını durmadan düzeltmesin diye bu temizlik en çok saatte bir yapılır (kayıt bu arada da
+              // kimseye görünmez: yönerge ayar dosyasındadır).
+              const has = hasRecs(y), file = !!st.tree[pathOf(y, me)];
+              if (!has && !file) { delete mn.force[y]; delete mn.stale[y]; continue; }
+              const force = !!mn.force[y] || (!!mn.stale[y] && !(now() - (mn.fixAt[y] || 0) < FIX_GAP));
+              if (!(force || (has && (heal[y] || needUpload(y))))) continue;
               const f = await buildMine(y), r = await cl.put(f.path, f.text, st.tree[f.path]);
               if (r.conflict) { conflict = true; break; }
-              st.tree[f.path] = r.sha; st.etag = '';
+              st.tree[f.path] = r.sha; st.etag = ''; if (force) mn.fixAt[y] = now();
+              delete mn.force[y]; delete mn.stale[y];
               mn.up[y] = { sha: r.sha, seq: f.body.seq, a: f.body.a.aud, b: f.body.b.aud };
               for (const k of Object.keys(f.sent)) if (mn.recs[k] && mn.recs[k].at === f.sent[k]) delete mn.dirty[k];
             }
@@ -673,6 +722,27 @@
         const v = view();
         return { ok: 1, recs: v.recs, signs: v.signs };
       });
+      /* Değerlendirmeyi sil (deneme kayıtları, yanlış kişi adına doldurulan form…). Silme, ayar dosyasına kurucunun imzasıyla bir
+         yönerge olarak yazılır: kaydı görebilen herkesin cihazı onu hemen yok sayar, sahibinin cihazı da ilk eşitlemesinde kendi
+         dosyasından çıkarır (sahibi hiç giriş yapmamışsa devir dosyasından kaldırılır). Yönerge silinen sürümün zamanını taşır; kişi
+         formu sonradan yeniden doldurursa yeni kayıt geçerlidir. Değerlendirmeyi yapan kişi imzaladıysa imzası da kalkar. */
+      const delRec = k => op(async () => {
+        needRoot(); await syncIn([]);                                                    // önce en güncel sürümleri al
+        const r = typeof k === 'string' ? anyRec(k) : null;
+        if (r && r.type !== 'sub' && !gone(r)) {
+          const sk = C.key(r.year, 'sub', r.by), rk = yKey(r.year) + '|' + r.by, was = { del: st.del[k], re: st.reopen[rk] };
+          const back = (o, key, v) => { if (v == null) delete o[key]; else o[key] = v; };
+          st.del[k] = Math.max(1, r.at || 0, delTs(k));
+          const mySub = r.by === me ? mn.recs[sk] : null, sub = r.by === me ? null : rawRec(r.by, sk);
+          if (sub && sub.sig && !(st.reopen[rk] >= (sub.signedAt || sub.at || 1))) st.reopen[rk] = sub.signedAt || sub.at || 1;
+          try { await pushCfg(); } catch (e) { back(st.del, k, was.del); back(st.reopen, rk, was.re); throw e; }
+          if (mySub && mySub.sig) { mn.recs[sk] = Object.assign({}, mySub, { sig: '', signedAt: 0, at: now() }); mn.dirty[sk] = 1; }
+          applyDel();
+          try { await syncIn([]); } catch (e) { }                                        // kalanlar (kendi dosyam, devir dosyaları) sonraki eşitlemede tamamlanır
+        }
+        const v = view();
+        return { ok: 1, recs: v.recs, signs: v.signs };
+      });
       async function newKeys(pid) {
         const K = await genKeys(), ps = b64u(rndBytes(32));
         st.dir[pid] = K.pub; st.kx[pid] = await kxSeal(ps, K.prv); st.links[pid] = ps;
@@ -709,7 +779,7 @@
       function loadRecs(recs) {
         const by = {};
         for (const r of Object.values(recs || {})) {
-          if (!r || !r.by) continue;
+          if (!r || !r.by || gone(r)) continue;                                           // silinmiş değerlendirme eski bir dosyadan geri gelmez
           if (r.by === me) { if (basicOk(r, me)) { const l = mn.recs[r.k]; if (!l || (r.at || 0) > (l.at || 0)) { mn.recs[r.k] = r; mn.dirty[r.k] = 1; } } continue; }
           if (!person(r.by) || !basicOk(r, r.by)) continue;
           const o = rawRec(r.by, r.k); if (o && (o.at || 0) >= (r.at || 0)) continue;
@@ -760,7 +830,7 @@
       });
 
       return {
-        acct, view, put, sync, saveConfig, reopen, link, links, myLink, exportDb, importDb, changePin, setToken,
+        acct, view, put, sync, saveConfig, reopen, delRec, link, links, myLink, exportDb, importDb, changePin, setToken,
         dirty: () => Object.keys(mn.dirty), ready: () => !!st.cfg && !!person(me),
         _init: init, _saveSecrets: saveSecrets, _bootstrap: bootstrap, _inited: () => !!st.cfgSeq,
       };

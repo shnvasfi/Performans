@@ -209,6 +209,8 @@
   const pub = p => ({ id: p.id, name: p.name, roleId: p.roleId, title: p.title || '', sicil: p.sicil || '', managerId: p.managerId || '', active: p.active !== false, hasPin: !!p.pin });
   const cfgOf = db => ({ settings: db.settings, departments: db.departments, roles: db.roles, forms: db.forms, people: db.people.map(pub) });
   const signedMap = db => { const m = {}; for (const r of Object.values(db.recs)) if (r.type === 'sub' && r.sig) m[r.year + '|' + r.by] = 1; return m; };
+  /* Bölüm müdürünün sildiği değerlendirmeler: { kayıt anahtarı: silinen sürümün zamanı }. O sürüm ve daha eskileri yok sayılır. */
+  const delAt = (db, k) => (db.dels && Object.prototype.hasOwnProperty.call(db.dels, k) && +db.dels[k]) || 0;
 
   /* Kullanıcının görebileceği kayıtlar.
      Öz değerlendirmeler, görevinde "seesSelf" tanımlı olanlara (ör. yönetici → teknisyen) çalışan doldururken de
@@ -321,6 +323,8 @@
       for (const r of (p.changes || [])) {
         if (!r || !r.k || r.by !== me.id || !['self', 'down', 'up', 'sub'].includes(r.type)) continue;
         if (r.k !== key(r.year, r.type, r.by, r.type === 'sub' ? '' : r.about)) continue;
+        const gone = delAt(db, r.k);
+        if (gone && (r.at || 0) <= gone) continue;                                              // bölüm müdürünün sildiği sürüm geri gelmez
         if (r.type === 'down' && !team(cfgOf(db), me).some(x => x.id === r.about)) { rejected.push(r.k); continue; }
         if (r.type === 'self' && r.about !== me.id) continue;
         if (r.type === 'up' && r.about !== me.managerId) { rejected.push(r.k); continue; }
@@ -374,6 +378,21 @@
     if (op === 'reopen') {
       const k = key(p.year, 'sub', p.personId);
       if (db.recs[k]) { db.recs[k] = Object.assign({}, db.recs[k], { sig: '', signedAt: 0, at: Date.now() }); db._dirty = 1; }
+      return { ok: 1, recs: visible(db, me), signs: signs(db, me) };
+    }
+    /* Değerlendirmeyi sil (deneme kayıtları, yanlış kişi adına doldurulan form…). Silinen sürümün zamanı saklanır (db.dels):
+       çevrimdışı kalmış bir cihaz aynı ya da daha eski sürümü sonradan gönderirse kabul edilmez; kişi formu yeniden doldurursa
+       yeni kayıt geçerlidir. Değerlendirmeyi yapan kişi formlarını imzaladıysa imzası da kalkar (eksilen formu doldurabilsin). */
+    if (op === 'delRec') {
+      const r = typeof p.k === 'string' && Object.prototype.hasOwnProperty.call(db.recs, p.k) ? db.recs[p.k] : null;
+      if (r && r.k === p.k && r.type !== 'sub') {
+        if (!db.dels) db.dels = {};
+        db.dels[r.k] = Math.max(1, r.at || 0, delAt(db, r.k));
+        delete db.recs[r.k];
+        const sk = key(r.year, 'sub', r.by), s = db.recs[sk];
+        if (s && s.sig) db.recs[sk] = Object.assign({}, s, { sig: '', signedAt: 0, at: Date.now() });
+        db._dirty = 1;
+      }
       return { ok: 1, recs: visible(db, me), signs: signs(db, me) };
     }
     if (op === 'export') {

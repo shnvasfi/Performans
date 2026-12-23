@@ -43,6 +43,7 @@ async function ghApi(op, p) {
     if (op === 'sync') r = await GHS.sync(p.changes || []);
     else if (op === 'saveConfig') r = await GHS.saveConfig(p.cfg);
     else if (op === 'reopen') r = await GHS.reopen(p.personId, p.year);
+    else if (op === 'delRec') r = await GHS.delRec(p.k);
     else if (op === 'export') return { ok: 1, db: GHS.exportDb() };
     else if (op === 'changePin') return await GHS.changePin(p.oldPin, p.pin);
     else if (op === 'import') r = await GHS.importDb(p.db);
@@ -127,8 +128,13 @@ async function sync() {
       for (const k of Object.keys(S.dirty)) if (S.recs[k]) next[k] = S.recs[k];
       // Form açıkken sorular değiştiyse (Yönetim › Formlar veya güncelleme) ekran yeni sorularla yenilenir
       const formsChanged = V.name === 'eval' && JSON.stringify(res.cfg.forms) !== JSON.stringify(S.cfg.forms);
+      // Ekranda açık olan değerlendirme bu arada silindiyse (bölüm müdürü) ya da görme yetkisi kalktıysa ekran eski yanıtlarla kalmasın
+      const openBy = V.name === 'eval' ? (V.by || S.me.id) : '', openK = openBy ? C.key(year(), V.type, openBy, V.about) : '';
+      const lost = !!openK && !!S.recs[openK] && !next[openK];
       S.recs = next; S.cfg = res.cfg; S.me = res.me; S.signs = res.signs || {}; persist();
-      if (formsChanged) { toast('Sorular güncellendi; form yeni sorularla açıldı.'); render(true); }
+      if (lost && openBy !== S.me.id) { toast('Bu değerlendirme silinmiş ya da artık görüntülenemiyor.'); const f = V.from; go(f && f.name !== 'login' ? f : { name: 'home' }); }
+      else if (lost) { toast('Bu değerlendirme bölüm müdürü tarafından silindi; form boş açıldı.'); render(true); }
+      else if (formsChanged) { toast('Sorular güncellendi; form yeni sorularla açıldı.'); render(true); }
       if (res.rejected && res.rejected.length) toast('Bazı değişiklikler kabul edilmedi (form imzalanmış veya yetki değişmiş).');
       if (V.name === 'home' || (V.name === 'admin' && V.tab === 'ozet') || V.name === 'person') render(true);
     }
@@ -756,7 +762,10 @@ function vPerson() {
   const p = person(V.id), f = formFor('self', p.id), self = recsAbout(p.id, 'self')[0], downs = recsAbout(p.id, 'down'), ups = recsAbout(p.id, 'up');
   let h = topbar(p.name, p.title || roleOf(p).name, 'adminback') + '<div class="wrap wide">';
   h += '<div class="row" style="margin-bottom:12px"><span class="pill ' + (signed(p.id) ? 'done' : '') + '">' + (signed(p.id) ? 'İmzaladı: ' + fdate(subOf(p.id).signedAt) : 'Henüz imzalamadı') + '</span>' + (signed(p.id) ? '<button class="btn ghost sm" data-a="reopen" data-id="' + p.id + '">İmzayı kaldır / formları yeniden aç</button>' : '') + '</div>';
-  const rowsFor = (list, label) => list.map(r => '<div class="pcard"><button class="main" data-a="open" data-type="' + r.type + '" data-id="' + r.about + '" data-by="' + r.by + '"><span class="av">' + esc(initials((person(r.by) || {}).name)) + '</span><span class="pinfo"><b>' + label + '</b><small>Değerlendiren: ' + esc((person(r.by) || {}).name) + ' · ' + fdate(r.at) + '</small></span>' + evBadge(Object.assign({}, r, { type: r.type })).replace(/<small>.*?<\/small> /, '') + '</button><button class="side" data-a="pdf" data-type="' + r.type + '" data-id="' + r.about + '" data-by="' + r.by + '">PDF</button></div>').join('');
+  // Sil: deneme amaçlı ya da yanlış kişi adına doldurulmuş değerlendirmeler için (GitHub kullanımında yalnızca kurulumu yapan bölüm müdürü)
+  const canDel = isAdmin() && (MODE !== 'gh' || ghRoot());
+  const rowsFor = (list, label) => list.map(r => '<div class="pcard"><button class="main" data-a="open" data-type="' + r.type + '" data-id="' + r.about + '" data-by="' + r.by + '"><span class="av">' + esc(initials((person(r.by) || {}).name)) + '</span><span class="pinfo"><b>' + label + '</b><small>Değerlendiren: ' + esc((person(r.by) || {}).name) + ' · ' + fdate(r.at) + '</small></span>' + evBadge(Object.assign({}, r, { type: r.type })).replace(/<small>.*?<\/small> /, '') + '</button><button class="side" data-a="pdf" data-type="' + r.type + '" data-id="' + r.about + '" data-by="' + r.by + '">PDF</button>' +
+    (canDel ? '<button class="side del" data-a="delrec" data-k="' + esc(r.k) + '" title="Bu değerlendirmeyi sil">Sil</button>' : '') + '</div>').join('');
   h += '<div class="step"><h2>Bu kişi hakkındaki değerlendirmeler</h2>' + (rowsFor(self ? [self] : [], 'Öz değerlendirme') + rowsFor(downs, 'Yönetici değerlendirmesi') || '<div class="note info">Henüz değerlendirme yok.</div>') + '</div>';
   const cols = (self ? [self] : []).concat(downs);
   if (f && cols.length) {
@@ -1309,6 +1318,22 @@ const A = {
     if (!S) return;
     const r = await adminCall('reopen', { personId: p.id, year: year() }); if (!r) return;
     const keep = {}; Object.keys(S.dirty).forEach(k => keep[k] = S.recs[k]); S.recs = {}; r.recs.forEach(x => S.recs[x.k] = x); Object.assign(S.recs, keep); S.signs = r.signs || {}; persist(); render(true); toast('Formlar yeniden açıldı.');
+  },
+  /* Bölüm müdürü bir değerlendirmeyi siler (deneme kayıtları, yanlış kişi adına doldurulan form…). Kaydı görebilen herkesten kalkar;
+     değerlendirmeyi yapan kişi formu baştan doldurabilir. Kişi formlarını imzaladıysa imzası da kaldırılır. */
+  async delrec(el) {
+    const r = S.recs[el.dataset.k]; if (!r || r.type === 'sub') return;
+    const by = (person(r.by) || {}).name || '?', ab = (person(r.about) || {}).name || '?', mine = r.by === S.me.id;
+    const what = r.type === 'self' ? 'Öz değerlendirme · ' + by : r.type === 'up' ? 'Yönetici değerlendirmesi (aşağıdan yukarı) · Değerlendiren: ' + by + ' · Yönetici: ' + ab : 'Yönetici değerlendirmesi · Değerlendiren: ' + by + ' · Değerlendirilen: ' + ab;
+    const msg = 'Şu değerlendirme silinecek:\n\n' + what + '\n\nSilinen değerlendirme geri getirilemez; ' + (mine ? 'formu baştan doldurabilirsiniz.' : 'değerlendirmeyi yapan kişi formu baştan doldurabilir.') +
+      (signed(r.by) ? '\n\n' + (mine ? 'Formlarınızı imzalamıştınız; imzanız' : by + ' formlarını imzalamış; imzası') + ' da kaldırılacak.' : '') + '\n\nSilinsin mi?';
+    if (!(await ask(msg, 'Evet, sil'))) return;
+    if (!S) return;
+    persist();                                             // bu cihazda bekleyen değişiklikler önce yerine yazılsın
+    const res = await busyBtn(el, 'Siliniyor…', () => adminCall('delRec', { k: r.k })); if (!res) return;
+    delete S.dirty[r.k];
+    const keep = {}; Object.keys(S.dirty).forEach(k => { if (S.recs[k]) keep[k] = S.recs[k]; });
+    S.recs = {}; res.recs.forEach(x => S.recs[x.k] = x); Object.assign(S.recs, keep); S.signs = res.signs || {}; persist(); render(true); toast('Değerlendirme silindi.');
   },
   csv() {
     const rows = [['Değerlendirilen', 'Görev', 'Tür', 'Değerlendiren', 'Toplam puan', 'Harf', 'Durum', 'Yetkinlik puanı', 'Görev tanımı ort. (0-4)', 'Kanaat notu']];
