@@ -31,7 +31,7 @@ const GH = window.PDGh ? PDGh.device({ get: k => LS.get(k, null), set: (k, v) =>
 const GH_QUIET = 20000, GH_GAP = 300000, GH_MAX = 360000, GH_POLL = 120000;
 /* Sürüm numarası: her yayında bir artar ve sw.js'teki önbellek adıyla ("pd-v" + aynı sayı) BİRLİKTE değiştirilir. Ekranda "v12" gibi
    görünür; uygulama, yayındaki sw.js'e bakarak daha yeni bir sürüm olup olmadığını kendisi denetler (aşağıda: checkVersion). */
-const VERSION = 12;
+const VERSION = 13;
 const verTxt = () => 'v' + VERSION;
 
 /* ---------- Altyapı ---------- */
@@ -770,14 +770,20 @@ function aOzet() {
   const nSigned = ppl.filter(p => signed(p.id)).length;
   let h = '<div class="row" style="margin:6px 0 14px"><div><h1 style="font-size:20px">' + year() + ' değerlendirme durumu</h1><p style="color:var(--mute);font-size:14px">' + nSigned + ' / ' + ppl.length + ' kişi formlarını imzalayıp gönderdi</p></div><span class="sp"></span><button class="btn ghost sm" data-a="csv">Excel\'e aktar (CSV)</button></div>';
   h += '<div class="note info" style="margin-bottom:12px">Ayrıntıyı görmek, imzayı kaldırmak' + (canDelRec() ? ' ya da bir <b>değerlendirmeyi silmek</b>' : '') + ' için kişinin satırına dokunun.</div>';
-  h += '<div class="tblw"><table class="t"><tr><th>Personel</th><th>Öz değerlendirme</th><th>Yönetici değerlendirmeleri</th><th title="Ekibindeki kişilerin “Yöneticimi değerlendir” formuyla verdiği puanların ortalaması. Yalnızca bölüm müdürü görür.">Ekibinin verdiği puan</th><th>İmza</th></tr>';
+  // Sütun başlıklarının altında ne anlama geldikleri yazar: kim, kime verdi.
+  const th = (t, sub) => '<th>' + t + '<small>' + sub + '</small></th>', uf = cfg().forms[st().upFormId];
+  h += '<div class="tblw"><table class="t"><tr><th>Personel</th>' + th('Öz değerlendirme', 'kişinin kendine verdiği') + th('Yönetici değerlendirmeleri', 'üstlerinin bu kişiye verdiği') +
+    th('Yöneticisine verdiği', 'bu kişinin kendi yöneticisine verdiği') + th('Ekibinin verdiği puan', 'ekibinin bu kişiye verdiği (ortalama)') + th('İmza', 'formlarını gönderdi mi') + '</tr>';
   for (const r of cfg().roles) {
     const g = ppl.filter(p => p.roleId === r.id); if (!g.length) continue;
-    h += '<tr class="grpr"><td colspan="5">' + esc(r.name) + '</td></tr>';
+    h += '<tr class="grpr"><td colspan="6">' + esc(r.name) + '</td></tr>';
     for (const p of g) {
       const self = recsAbout(p.id, 'self')[0], downs = recsAbout(p.id, 'down'), ua = upAvg(p.id);
       const upWip = recsAbout(p.id, 'up').length - (ua ? ua.n : 0);          // "Yöneticimi değerlendir" formuna başlamış ama bitirmemiş kişi sayısı
-      h += '<tr class="clk" data-a="person" data-id="' + p.id + '"><td><b>' + esc(p.name) + '</b><br><small style="color:var(--mute)">' + esc(p.title || '') + '</small></td><td>' + (self ? evBadge(self) : '<span class="pill">Yok</span>') + '</td><td>' + (downs.map(evBadge).join('') || '<span class="pill">Yok</span>') + '</td><td>' + ((ua ? '<b class="scr">' + fmt(ua.avg) + '</b> ' + gradeHtml(ua.avg) + ' <small style="color:var(--mute)">(' + ua.n + ' kişi)</small>' : '') + (upWip > 0 ? (ua ? '<br>' : '') + '<span class="pill wip">' + upWip + ' kişi dolduruyor</span>' : '') || '–') + '</td><td>' + (signed(p.id) ? '<span class="pill done">' + fdate(subOf(p.id).signedAt) + '</span>' : '<span class="pill">Bekliyor</span>') + '</td></tr>';
+      // Bu kişinin kendi yöneticisi için doldurduğu form ("Yöneticimi değerlendir"): yöneticinin adı + puan / kaç soru yanıtlandı / yok
+      const mgr = p.managerId ? person(p.managerId) : null, mine = mgr ? recsAbout(mgr.id, 'up').find(x => x.by === p.id) : null, msc = mine && uf ? C.score(uf, mine, st()) : null;
+      const upCell = !mgr ? '–' : '<span class="ev"><small>' + esc(mgr.name) + '</small> ' + (!mine ? '<span class="pill">Yok</span>' : msc && msc.complete ? '<b class="scr">' + fmt(msc.final) + '</b> ' + gradeHtml(msc.final) : '<span class="pill wip">' + (msc ? msc.answered + '/' + msc.total : 'başladı') + '</span>') + '</span>';
+      h += '<tr class="clk" data-a="person" data-id="' + p.id + '"><td><b>' + esc(p.name) + '</b><br><small style="color:var(--mute)">' + esc(p.title || '') + '</small></td><td>' + (self ? evBadge(self) : '<span class="pill">Yok</span>') + '</td><td>' + (downs.map(evBadge).join('') || '<span class="pill">Yok</span>') + '</td><td>' + upCell + '</td><td>' + ((ua ? '<b class="scr">' + fmt(ua.avg) + '</b> ' + gradeHtml(ua.avg) + ' <small style="color:var(--mute)">(' + ua.n + ' kişi)</small>' : '') + (upWip > 0 ? (ua ? '<br>' : '') + '<span class="pill wip">' + upWip + ' kişi dolduruyor</span>' : '') || '–') + '</td><td>' + (signed(p.id) ? '<span class="pill done">' + fdate(subOf(p.id).signedAt) + '</span>' : '<span class="pill">Bekliyor</span>') + '</td></tr>';
     }
   }
   return h + '</table></div><p class="foot">Ayrıntı ve karşılaştırma için bir satıra dokunun.</p>';
