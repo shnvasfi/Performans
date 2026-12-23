@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#16213a">
+<meta name="referrer" content="no-referrer">
+<!-- Yalnızca uygulamanın kendi dosyaları çalışır; dışarıya yalnızca GitHub'ın veri adresine bağlanılır (localhost: yerel deneme). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.github.com http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Performans Değerlendirme</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app"><div class="boot">Yükleniyor…</div></div>
+<div id="modal" hidden></div>
+<div id="toast" hidden></div>
+<script src="core.js"></script>
+<script src="seed.js"></script>
+<script src="gh.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
