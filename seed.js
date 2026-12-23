@@ -649,6 +649,79 @@
     }]
   });
 
+  /* ---------- "Otomasyon Sorumlusunu Değerlendir" formu (kısa; teknisyen, müşteri temsilcisi ve yedek parça / mikro ihracat doldurur) ----------
+     Otomasyon sorumlusu sahaya uzak bağlantıyla destek verir, servisteki makineye program yükler, yedek parça stok kodunu verir ve
+     parçanın garantiye girip girmediğini yöneticiyle görüşerek belirler. Sorular bu hizmetleri alan kişinin gözünden yazılmıştır;
+     ifadeler ofisteki kişinin de (sonucu müşteriden / sahadan duyan) yanıtlayabileceği biçimdedir.
+     Düzeyler "Yöneticimi Değerlendir" formundaki gibidir. Soru kimlikleri (o1…) ve madde kimlikleri sabittir.
+     intro: formun başında görünen açıklama.  notes: formun sonundaki yazılı görüş kutuları [anahtar, başlık, ipucu, satır]. */
+  const FORM_UP_OTO = () => ({
+    id: 'upoto', name: 'Otomasyon Sorumlusunu Değerlendir', kind: 'up', kanaatMax: 0,
+    intro: 'Otomasyon sorumlusundan aldığınız desteği değerlendirin: uzak bağlantı, program yükleme, yedek parça stok kodu ve garanti kararı. Doğrudan yaşamadığınız bir konuda, işinize yansıyan sonuca göre seçin.',
+    notes: [['guclu', 'En çok işime yarayan yönü', '', 3], ['oneri', 'Değiştirmesini istediğim şey', 'Mümkünse yaşadığınız bir örnekle yazın.', 3]],
+    sections: [{
+      id: 'upoto', title: 'Otomasyon Sorumlusu Değerlendirmesi', weight: 100, items: [
+        Q('o1', 'Ulaşılabilirlik ve Söz Tutma', 'Aradığınızda ulaşabiliyor, verdiği saate uyuyor mu?', 1, [
+          ['Telefona ve mesaja dönüş', 'Aradığım her seferde açtı veya dakikalar içinde geri döndü; yıl boyunca yanıtsız kalan tek bir aramam veya mesajım olmadı', 'Açamazsa aynı saat içinde geri döner; ulaşamadığım durum yılda bir ikiyi geçmez', 'Çoğunlukla aynı gün döner; ara sıra ikinci kez aramam veya beklemem gerekir', 'Ulaşmak çoğu zaman zordur; aynı iş için birkaç kez ararım, müşteri bekler', 'Ulaşamam, geri dönmez; işi onsuz çözmek veya ertesi güne bırakmak zorunda kalırım'],
+          ['Verdiği saate (randevuya) uyma', 'Bağlantı veya geri dönüş için verdiği saate her seferinde uydu; yıl boyunca onu beklediğim tek bir randevu olmadı', 'Verdiği saate uyar; gecikeceği zaman (yılda bir iki kez) önceden haber verir', 'Çoğunlukla uyar; ara sıra gecikir, geciktiğini ancak ben arayınca öğrenirim', 'Verdiği saat sık sık kayar; müşteri de ben de boşuna bekleriz', 'Verdiği saate güvenilmez; söz verir, unutur'],
+        ], T),
+        Q('o2', 'Uzak Bağlantı ve Program Desteği', 'Uzaktan verdiği destek ve yüklediği program işi ilk seferde çözüyor mu?', 1, [
+          ['Uzak bağlantıyla sorun çözme', 'Bağlandığı her arızayı aynı bağlantıda ve kalıcı olarak çözdü; yıl boyunca aynı arıza için ikinci kez bağlanması gereken tek bir iş görmedim', 'Bağlandığı arızaların neredeyse hepsini aynı gün çözer; çözemediğinde (yılda bir iki kez) nedenini ve sıradaki adımı söyler', 'Çoğu arızayı çözer; ara sıra ikinci bağlantı gerekir veya iş ertesi güne kalır', 'Bağlantı çoğu zaman sonuç vermez; aynı arıza için tekrar tekrar aranır', 'Bağlanmaz veya bağlansa da çözmez; arıza onun desteği olmadan çözülmek zorunda kalır'],
+          ['Program yükleme', 'Yüklediği her program ilk seferde, doğru sürüm ve ayarlarla çalıştı; yıl boyunca yanlış veya eksik program yüzünden uzayan tek bir iş görmedim', 'Yüklediği program doğru çalışır; düzeltme gereken durum yılda bir ikiyi geçmez ve hemen düzeltir', 'Program çoğunlukla çalışır; ara sıra yanlış sürüm veya eksik ayar yüzünden yeniden yükleme gerekir', 'Yüklediği program sık sık sorun çıkarır; aynı makineye defalarca yükleme yapılır', 'Yanlış program yüzünden makinenin durduğu, işin günlerce uzadığı çok olur'],
+        ], T),
+        Q('o3', 'Stok Kodu ve Garanti Kararı', 'Verdiği yedek parça kodu doğru, garanti kararı zamanında ve tutarlı mı?', 1, [
+          ['Doğru stok kodu', 'Verdiği her stok kodu doğru çıktı; yıl boyunca onun kodu yüzünden yanlış parça gelen veya giden tek bir iş olmadı', 'Kodları doğrudur; yanlış çıkan kod yılda bir ikiyi geçmez, fark edince kendisi düzeltir', 'Çoğunlukla doğrudur; ara sıra yanlış veya eksik kod yüzünden parça yeniden istenir', 'Yanlış kod sık sık çıkar; verdiği kodu ayrıca kontrol etmek zorunda kalırım', 'Verdiği koda güvenilmez; yanlış parça yüzünden işin tekrarlanması olağandır'],
+          ['Garanti kararı', 'Parçanın garantiye girip girmediğini her seferinde aynı gün ve gerekçesiyle bildirdi; yıl boyunca müşteriye yanıt veremeden beklediğim veya sonradan değişen tek bir karar olmadı', 'Kararı aynı gün, gerekçesiyle bildirir; geciken veya değişen karar yılda bir ikiyi geçmez', 'Kararı bildirir; ara sıra günlerce beklerim veya gerekçesini öğrenemem', 'Karar sık sık gecikir veya benzer durumda farklı karar çıkar; müşteriye ne diyeceğimi bilemem', 'Karar için defalarca aramam gerekir; verilen karar sonradan değişir, müşteri karşısında zor durumda kalırım'],
+        ], T),
+        Q('o4', 'Adil ve Yardımsever Tutum', 'Kim ararsa arasın aynı özenle ve yardım etme isteğiyle yaklaşıyor mu?', 1, [
+          ['Adil davranma', 'Kim ararsa arasın aynı hız ve özenle ilgilenir; yıl boyunca birine öncelik tanıdığını veya birini beklettiğini ne gördüm ne duydum', 'Herkese eşit davranır; kişiye göre fark gördüğüm durum yılda bir ikiyi geçmez', 'Genelde eşittir; yoğun günlerde bazı kişilerin işi öne geçer', 'Yakın olduğu kişilerin işine belirgin biçimde öncelik verir; diğerleri bekler', 'Açıkça ayrım yapar; kimine hemen döner, kimini günlerce bekletir'],
+          ['Yardımseverlik ve üslup', 'Her soruma sabırla ve küçümsemeden yardım eder; yıl boyunca onu aramaya çekindiğim tek bir an olmadı', 'Yardım etmeye isteklidir; sabırsız veya kırıcı olduğu durum yılda bir ikiyi geçmez', 'Yardım eder; yoğun olduğunda kısa keser veya sabırsızlanır', 'Yardım isterken çekinirim; sık sık azarlar veya “bunu da mı bilmiyorsun” der gibi davranır', 'Yardım etmek istemez; onu aramamak için işi kendi başıma çözmeye çalışırım'],
+        ], T),
+        Q('o5', 'Bilgi Paylaşımı', 'Sorunu çözerken nedenini ve çözümünü size de öğretiyor mu?', 1, [
+          ['', 'Her destekte sorunun nedenini ve çözümünü anlatır; bu yıl ondan öğrendiklerimle artık kendi başıma çözdüğüm işler var', 'Sorduğumda ayrıntısıyla anlatır; çoğu zaman kendiliğinden de açıklar', 'Sorunu çözer; nedenini ancak sorarsam kısaca söyler', 'Anlatmaya isteksizdir; “ben hallettim” der, ne yaptığını öğrenemem', 'Bilgiyi saklar; aynı konuda her seferinde onu aramak zorunda kalırım'],
+        ], T),
+      ]
+    }]
+  });
+
+  /* ---------- "Bölüm Müdürünü Değerlendir" formu (kısa; bölümdeki herkes doldurur) ----------
+     Az soru, her biri bir yönetim zaafını yakalamak için: kayırma, dinlememe, sözünü tutmama, kararsızlık, ekibini yalnız bırakma,
+     işten kopukluk, emeği görmeme, ihtiyaçlarla ilgilenmeme. Sahadaki, ofisteki ve yöneticilik yapan herkesin yanıtlayabileceği
+     biçimde yazılmıştır. Her soru tek maddelidir (sekiz seçim). Yanıtları bölüm müdürü görür; soru kimlikleri (b1…) sabittir. */
+  const FORM_UP_MUD = () => ({
+    id: 'upmud', name: 'Bölüm Müdürünü Değerlendir', kind: 'up', kanaatMax: 0,
+    intro: 'Bu kısa form, bölüm müdürünün çalışanların gözünden nasıl göründüğünü anlamak içindir. Yanıtlarınızı bölüm müdürü görür; amaç eksik kalan yönü bulmaktır, bu yüzden olduğu gibi yanıtlayın.',
+    notes: [['guclu', 'Bölüm müdürünün en güçlü bulduğum yönü', '', 3], ['oneri', 'Değiştirmesini en çok istediğim şey', 'Tek bir şey yazacak olsanız ne olurdu? Mümkünse yaşadığınız bir örnekle yazın.', 4]],
+    sections: [{
+      id: 'upmud', title: 'Bölüm Müdürü Değerlendirmesi', weight: 100, items: [
+        Q('b1', 'Adalet', 'İş, izin, imkân, takdir ve uyarıda herkese eşit davranıyor mu?', 1, [
+          ['', 'Herkese tam eşit davranır; yıl boyunca tek bir haksızlık ne yaşadım ne duydum', 'Adildir; haksızlık olduğunu düşündüğüm durum yılda bir ikiyi geçmez, konuşunca düzeltti', 'Genelde adildir; bazı kararlarda belirli kişilerin öne geçtiğini düşünürüm', 'Bazı kişilere belirgin ayrıcalık tanır; iyi imkânlar çoğunlukla aynı kişilere gider', 'Açıkça kayırır; bunu konuşmak da sonuç vermez'],
+        ], T),
+        Q('b2', 'Ulaşılabilirlik ve Dinleme', 'Bir derdiniz veya öneriniz olduğunda kendisine ulaşıp dinlendiğinizi hissediyor musunuz?', 1, [
+          ['', 'Her seferinde ulaştım; sözümü kesmeden dinledi ve sonucunu bana bildirdi. Dinlenmeden döndüğüm tek bir an olmadı', 'Ulaşırım ve dinler; sonucunu bildirmediği durum yılda bir ikiyi geçmez', 'Dinler; ama söylediğimin dikkate alınıp alınmadığını çoğu zaman öğrenemem', 'Ulaşmak zordur veya dinlemeden karar verir; derdimi iletmek için aracı ararım', 'Derdimi kendisine anlatamam; söylediğimde tepki görürüm'],
+        ], T),
+        Q('b3', 'Sözünü Tutma ve Takip', 'Söz verdiği veya “ilgileneceğim” dediği konuları sonuçlandırıyor mu?', 1, [
+          ['', 'Söz verdiği her konuyu ben hatırlatmadan sonuçlandırdı; yıl boyunca havada kalan tek bir sözü olmadı', 'Sözünü tutar; tutamadığında (yılda bir iki kez) nedenini kendisi açıklar', 'Çoğu sözünü tutar; bazı konuları birkaç kez hatırlatmam gerekir', 'Söz verir, konu sürüncemede kalır; aynı talebi defalarca iletirim', 'Verdiği söze güvenilmez; “bakarız” dediği konu kapanır'],
+        ], T),
+        Q('b4', 'Karar Verme ve Açıklık', 'Kararlarını zamanında ve net veriyor, nedenini açıklıyor mu?', 1, [
+          ['', 'Kararlarını zamanında, net ve nedeniyle bildirir; yıl boyunca kararını beklediği için duran, son anda öğrendiğim veya sebepsiz değişen tek bir iş olmadı', 'Zamanında ve net karar verir; geciken, son anda duyurulan veya değişen karar yılda bir ikiyi geçmez', 'Çoğunlukla zamanında karar verir; ara sıra karar günlerce bekler ya da nedenini öğrenemem', 'Sık sık kararsız kalır veya kararını değiştirir; kararları çoğu zaman başkasından ya da son anda öğrenirim', 'Karar vermez veya bugün söylediği yarın geçerli olmaz; ne olacağını sormak da sonuç vermez'],
+        ], T),
+        Q('b5', 'Ekibini Sahiplenme', 'Müşteri, üst yönetim ve diğer bölümler karşısında ekibinin arkasında duruyor mu?', 1, [
+          ['', 'Ekibini her zaman sahiplendi; haklı olduğum hâlde yalnız bırakıldığım tek bir durum yaşamadım, hatamda da önce beni dinledi', 'Ekibinin arkasında durur; yalnız kaldığımı hissettiğim durum yılda bir ikiyi geçmez', 'İstendiğinde destek olur; şikâyet geldiğinde bazen önce karşı tarafı haklı bulur', 'Şikâyet gelince çoğu zaman bizi dinlemeden karşı tarafı haklı bulur; desteği geç gelir', 'Sorun çıkınca suçu ekibine yükler; arkamızda durmaz'],
+        ], T),
+        Q('b6', 'İşi ve Sahayı Bilme', 'Kararlarını ve hedeflerini işin gerçek koşullarını bilerek mi veriyor?', 1, [
+          ['', 'Sahadaki ve ofisteki gerçek koşulları (yol, süre, müşteri, makine, iş yükü) çok iyi bilir; yıl boyunca koşulları bilmeden verilmiş tek bir kararını veya hedefini görmedim', 'Koşulları bilir ve dikkate alır; gerçekle uyuşmayan karar yılda bir ikiyi geçmez', 'Genel resmi bilir; süre, yol ve iş yükü gibi ayrıntıları bazen hesaba katmaz', 'Kararları çoğu zaman masa başından verilir; işte karşılığı olmaz', 'İşin nasıl yapıldığından habersizdir; istenenle gerçek arasında uçurum vardır'],
+        ], T),
+        Q('b7', 'Takdir ve Eleştiri', 'İyi yapılan işi görüyor, eleştirisini yapıcı biçimde iletiyor mu?', 1, [
+          ['', 'İyi işi mutlaka görür ve söyler; eleştirisini baş başa, kırmadan yapar. Yıl boyunca emeğimin görülmediğini veya başkalarının önünde küçük düştüğümü hissettiğim tek bir an olmadı', 'İyi işi çoğunlukla takdir eder; eleştirisi yapıcıdır, kırıcı olduğu durum yılda bir ikiyi geçmez', 'Ara sıra takdir eder; çoğu işimin nasıl bulunduğunu bilmem', 'Yalnızca hata olduğunda konuşur; iyi iş olağan sayılır veya eleştiri başkalarının önünde yapılır', 'Emeği görmez; eleştirisi kırıcıdır veya başarıyı kendine mal eder'],
+        ], T),
+        Q('b8', 'Gelişim ve İmkân', 'Eğitim, ekipman, araç ve gelişim konusundaki ihtiyaçlarınızla ilgileniyor mu?', 1, [
+          ['', 'İhtiyaçlarımı ben söylemeden gördü ve karşıladı; bu yıl onun sağladığı bir eğitim veya imkânla belirgin biçimde geliştim', 'İlettiğim ihtiyaçları karşılar; bu yıl en az bir eğitim veya iyileştirme sağladı', 'İstediğimde ilgilenir; sonuç almak zaman alır, kendiliğinden bir şey sunmaz', 'İhtiyaçlarımızla pek ilgilenmez; talepler çoğunlukla karşılıksız kalır', 'Eğitim ve ihtiyaç talepleri geri çevrilir; yerimde saydığımı düşünürüm'],
+        ], T),
+      ]
+    }]
+  });
+
   /* ---------- Çalışma disiplini maddeleri (bütün formlarda) ----------
      Mesai (geç gelme, erken çıkma), izin (sıklık, zamanında haber verme), plana sadakat, işine odaklanma, ulaşılabilirlik.
      Ayrı bir yetkinlik DEĞİLDİR: İK formundaki başlıklar ve ağırlıklar değişmesin diye ilgili yetkinliğin altına madde olarak eklenir
@@ -762,6 +835,8 @@
     yon: yonetici('yon', 'Teknik Servis Yöneticisi', G_YONETICI, { over: OVER_YON }),
     mud: yonetici('mud', 'Bölüm Müdürü', G_MUDUR),
     up: FORM_UP(),
+    upoto: FORM_UP_OTO(),
+    upmud: FORM_UP_MUD(),
   });
 
   return function seed() {
@@ -772,6 +847,7 @@
       settings: {
         company: 'YILMAZ MAKİNE A.Ş.', appTitle: 'Yıllık Performans Değerlendirme', year: year,
         formNo: 'İK/FR/012', logo: '', upFormId: 'up',
+        scheme: 2,        // "kim kimi değerlendirir" düzeni (Aralık 2026): aşağıdaki görev tanımlarındaki noSelf / upBy / upFormId alanları
         // İK ölçeği: harf → değer.  hr: toplam puanda yetkinlik / görev tanımı ağırlığı (kanaat notu formdaki üst sınır kadar eklenir).
         scale: { A: 95, B: 82, C: 62, D: 37, E: 13 },
         hr: { yet: 80, gor: 10 },
@@ -780,13 +856,18 @@
         actions: ['Mevcut pozisyonda geliştirilmesi uygundur', 'Rotasyon için uygundur', 'Kısa zamanda terfi edebilir', '5 yıl içinde bir üst pozisyona terfi edebilir'],
       },
       departments: [{ id: 'ssd', name: 'Satış Sonrası Destek (Teknik Servis)' }],
+      /* Kim kimi değerlendirir:
+           evaluates = bu görevin İK formuyla değerlendirdiği görevler (yukarıdan aşağı)
+           upBy      = bu görevdeki kişiyi kısa formla değerlendiren görevler (aşağıdan yukarı: "değerlendireni değerlendir"),  upFormId = o kısa form
+           noSelf    = bu görev öz değerlendirme yapmaz (bölüm müdürü)
+           seesSelf  = öz değerlendirmesini görebildiği görevler */
       roles: [
-        { id: 'mud', deptId: 'ssd', name: 'Bölüm Müdürü', formId: 'mud', admin: true, evaluates: ['yon', 'oto', 'tek', 'mt', 'mi'], seesSelf: ['yon', 'oto', 'tek', 'mt', 'mi'] },
-        { id: 'yon', deptId: 'ssd', name: 'Yönetici', formId: 'yon', admin: false, evaluates: ['oto', 'tek', 'mt', 'mi'], seesSelf: ['tek', 'mt', 'mi'] },
-        { id: 'oto', deptId: 'ssd', name: 'Sorumlu (Elektrik ve Otomasyon)', formId: 'oto', admin: false, evaluates: ['tek'], seesSelf: [] },
-        { id: 'tek', deptId: 'ssd', name: 'Teknik Servis Uzmanı (Teknisyen)', formId: 'tek', admin: false, evaluates: [], seesSelf: [] },
-        { id: 'mt', deptId: 'ssd', name: 'Müşteri Temsilcisi', formId: 'mt', admin: false, evaluates: [], seesSelf: [] },
-        { id: 'mi', deptId: 'ssd', name: 'Yedek Parça ve Mikro İhracat', formId: 'mi', admin: false, evaluates: [], seesSelf: [] },
+        { id: 'mud', deptId: 'ssd', name: 'Bölüm Müdürü', formId: 'mud', admin: true, noSelf: true, evaluates: ['yon', 'oto', 'tek', 'mt', 'mi'], seesSelf: ['yon', 'oto', 'tek', 'mt', 'mi'], upBy: ['yon', 'oto', 'tek', 'mt', 'mi'], upFormId: 'upmud' },
+        { id: 'yon', deptId: 'ssd', name: 'Yönetici', formId: 'yon', admin: false, evaluates: ['oto', 'tek', 'mt', 'mi'], seesSelf: ['tek', 'mt', 'mi'], upBy: ['oto', 'tek', 'mt', 'mi'], upFormId: 'up' },
+        { id: 'oto', deptId: 'ssd', name: 'Sorumlu (Elektrik ve Otomasyon)', formId: 'oto', admin: false, evaluates: ['tek', 'mt', 'mi'], seesSelf: [], upBy: ['tek', 'mt', 'mi'], upFormId: 'upoto' },
+        { id: 'tek', deptId: 'ssd', name: 'Teknik Servis Uzmanı (Teknisyen)', formId: 'tek', admin: false, evaluates: [], seesSelf: [], upBy: [] },
+        { id: 'mt', deptId: 'ssd', name: 'Müşteri Temsilcisi', formId: 'mt', admin: false, evaluates: [], seesSelf: [], upBy: [] },
+        { id: 'mi', deptId: 'ssd', name: 'Yedek Parça ve Mikro İhracat', formId: 'mi', admin: false, evaluates: [], seesSelf: [], upBy: [] },
       ],
       // Örnek personel. Gerçek personel listesi koda YAZILMAZ: kurulumdan sonra Yönetim › Personel ekranından girilir
       // ve yalnızca veri dosyasında (veri.json) tutulur. Böylece kod, içinde kişisel veri olmadan paylaşılabilir.

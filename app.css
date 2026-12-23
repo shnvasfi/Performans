@@ -235,6 +235,36 @@ table.t th small{display:block;margin-top:2px;font-size:11.5px;font-weight:500;t
 table.t td{padding:10px 12px;border-bottom:1px solid #eef0f4;vertical-align:middle}
 table.t tr.grpr td{background:#f7f8fa;font-weight:700;font-size:13px;color:var(--ink2)}
 table.t tr.clk{cursor:pointer}table.t tr.clk:hover td{background:#fafbfd}
+/* Genel bakış: "kim, kime puan verdi" çizelgesi. Her sütun çifti: Evet/Hayır kutusu + puan; çiftler kalın çizgiyle ayrılır. */
+.wide.xl{max-width:1340px}
+.seg{display:inline-flex;flex-wrap:wrap;background:#e6e9f0;border-radius:11px;padding:3px;gap:2px}
+.seg button{border:0;background:none;padding:8px 14px;border-radius:8px;font-weight:600;font-size:14px;color:var(--ink2)}
+.seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(22,33,58,.16)}
+table.mx{border-collapse:separate;border-spacing:0;font-size:14px}
+table.mx th,table.mx td{padding:8px 10px;border-bottom:1px solid var(--line);border-right:1px solid #eef0f4}
+table.mx th{background:#f3f5f9;color:var(--ink2);text-align:center;vertical-align:middle;white-space:normal;line-height:1.3}
+table.mx th.gs{font-size:12.5px;color:var(--ink);letter-spacing:.08em}
+table.mx th.gt{color:var(--ink);min-width:150px}
+table.mx th.gt i{font-style:normal;color:var(--mute)}
+table.mx th.yn,table.mx th.pv{font-size:11px;font-weight:650;letter-spacing:.03em}
+table.mx th.pn{text-align:left}
+table.mx th.pn,table.mx tr.clk td:first-child{position:sticky;left:0;z-index:2;min-width:190px;border-right:2px solid var(--line)}
+table.mx tr.clk td:first-child{background:#fff}
+table.mx tr.clk:hover td:first-child{background:#fafbfd}
+table.mx .yn{width:58px;text-align:center;border-left:2px solid var(--line)}
+table.mx .gl{border-left:2px solid var(--line)}
+table.mx .pv{width:132px}
+table.mx td.pv{min-width:100px;white-space:nowrap}
+table.mx td.pv .gr{min-width:24px;height:24px;font-size:12.5px;margin-right:6px;vertical-align:middle}
+table.mx td.pv .scr{vertical-align:middle}
+table.mx td.pv small{display:block;margin-top:4px}
+table.mx td.pv small .pill,table.mx td.sg .pill{font-size:11.5px;padding:2px 8px}
+table.mx td.na{color:var(--mute);font-size:12.5px;line-height:1.25;white-space:normal}
+table.mx td.sg{text-align:center;white-space:nowrap}
+.yb{display:inline-grid;place-items:center;width:20px;height:20px;border:1.5px solid #b9c0d3;border-radius:5px;background:#fff;color:transparent;font-size:13px;font-weight:800;line-height:1}
+.yb.on{background:var(--ok);border-color:var(--ok);color:#fff}
+p.cmt{margin:6px 0 0;font-size:14.5px;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:640px){table.mx th.pn,table.mx tr.clk td:first-child{min-width:132px}table.mx th.gt{min-width:132px}}
 .ev{display:inline-flex;align-items:center;gap:6px;margin:2px 8px 2px 0;font-size:13.5px;white-space:nowrap}
 .ev small{color:var(--mute)}
 .ecard{background:var(--card);border-radius:var(--r);box-shadow:var(--sh);padding:14px;margin-bottom:10px}

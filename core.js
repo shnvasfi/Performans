@@ -244,11 +244,47 @@
     return cfg.people.filter(p => p.active !== false && p.id !== u.id && (role.evaluates || []).includes(p.roleId));
   }
 
+  /* ---- Aşağıdan yukarı değerlendirme ("değerlendireni değerlendir", kayıt türü 'up') ----
+     Görev tanımında:  upBy = bu görevdeki kişiyi kısa formla değerlendiren görevler,  upFormId = kullanılan form (kind 'up').
+     Hiçbir görevde upBy tanımlı değilse eski düzen geçerlidir: herkes yalnızca bağlı olduğu yöneticiyi, settings.upFormId formuyla
+     değerlendirir. Birden çok kişinin bulunduğu bir görevde (ör. iki yönetici) kişi yalnızca bağlı olduğu yöneticiyi değerlendirir;
+     bağlı olduğu kişi o görevde değilse görevdeki herkesi (ör. tek otomasyon sorumlusu, tek bölüm müdürü).
+     cfg: { settings, roles, forms, people } (veritabanının kendisi de olabilir). */
+  function upForm(cfg, about) {
+    const r = about && cfg.roles.find(x => x.id === about.roleId);
+    return (r && Array.isArray(r.upBy) && cfg.forms[r.upFormId]) || cfg.forms[cfg.settings.upFormId];
+  }
+  function upTargets(cfg, u) {
+    const ok = p => !!p && p.active !== false && p.id !== u.id && !!upForm(cfg, p);
+    if (!cfg.roles.some(r => Array.isArray(r.upBy))) { const m = cfg.people.find(p => p.id === u.managerId); return ok(m) ? [m] : []; }
+    const out = [];
+    for (const r of cfg.roles) {
+      if (!Array.isArray(r.upBy) || !r.upBy.includes(u.roleId)) continue;
+      const ps = cfg.people.filter(p => p.roleId === r.id && ok(p)), own = ps.filter(p => p.id === u.managerId);
+      for (const p of (own.length ? own : ps)) out.push(p);
+    }
+    return out;
+  }
+  /* Eski düzendeki ayarı (herkes bağlı olduğu yöneticiyi değerlendirir) görev bazlı alanlara çevirir; davranış aynı kalır.
+     Yönetim ekranı ayarları bu biçimde düzenler ve kaydeder. */
+  function upNorm(cfg) {
+    if (!cfg.roles.some(r => Array.isArray(r.upBy))) {
+      for (const r of cfg.roles) r.upBy = [];
+      if (cfg.forms[cfg.settings.upFormId]) for (const p of cfg.people) {
+        if (p.active === false) continue;
+        const m = cfg.people.find(x => x.id === p.managerId), r = m && m.active !== false && m.id !== p.id ? cfg.roles.find(x => x.id === m.roleId) : null;
+        if (r && !r.upBy.includes(p.roleId)) r.upBy.push(p.roleId);
+      }
+    }
+    for (const r of cfg.roles) { if (!Array.isArray(r.upBy)) r.upBy = []; if (!cfg.forms[r.upFormId]) r.upFormId = cfg.settings.upFormId; }
+    return cfg;
+  }
+
   /* Formda karşılığı kalmamış yanıtları atar. Sorular değiştikten sonra eski sayfası açık kalmış bir cihazdan gelen
      yanıtlar (eski soru / madde kimlikleriyle) kayıtta birikmesin, sonradan eklenecek bir maddeye de karışmasın. */
   function prune(db, r) {
     if (r.type === 'sub' || !r.ans || typeof r.ans !== 'object') return;
-    const f = r.type === 'up' ? db.forms[db.settings.upFormId] : db.forms[roleOf(db, person(db, r.about)).formId];
+    const f = r.type === 'up' ? upForm(db, person(db, r.about)) : db.forms[roleOf(db, person(db, r.about)).formId];
     if (!f || !Array.isArray(f.sections)) return;
     const its = {};
     for (const s of f.sections) for (const it of (s.items || [])) its[it.id] = it;
@@ -320,6 +356,7 @@
     if (op === 'sync') {
       const sm = signedMap(db);
       const rejected = [];
+      let ups = null;                                                                           // değerlendireceği üstleri (ilk gerektiğinde hesaplanır)
       for (const r of (p.changes || [])) {
         if (!r || !r.k || r.by !== me.id || !['self', 'down', 'up', 'sub'].includes(r.type)) continue;
         if (r.k !== key(r.year, r.type, r.by, r.type === 'sub' ? '' : r.about)) continue;
@@ -327,7 +364,7 @@
         if (gone && (r.at || 0) <= gone) continue;                                              // bölüm müdürünün sildiği sürüm geri gelmez
         if (r.type === 'down' && !team(cfgOf(db), me).some(x => x.id === r.about)) { rejected.push(r.k); continue; }
         if (r.type === 'self' && r.about !== me.id) continue;
-        if (r.type === 'up' && r.about !== me.managerId) { rejected.push(r.k); continue; }
+        if (r.type === 'up' && !(ups || (ups = upTargets(db, me))).some(x => x.id === r.about)) { rejected.push(r.k); continue; }
         const ex = db.recs[r.k];
         if (r.type !== 'sub' && sm[r.year + '|' + me.id]) { rejected.push(r.k); continue; }   // imzalandıktan sonra kilitli
         if (r.type === 'sub' && ex && ex.sig) { rejected.push(r.k); continue; }
@@ -355,6 +392,15 @@
       db.settings = c.settings; db.departments = c.departments || []; db.roles = c.roles; db.forms = normForms(c.forms);
       db.people = c.people.map(x => { const o = pub(x); delete o.hasPin; if (pins[x.id]) o.pin = pins[x.id]; return o; });
       db._dirty = 1;
+      // Ayarla birlikte kaldırılacak imzalar: yeni formlar eklendiğinde, formlarını imzalamış kişiler eksik kalanı doldurabilsin.
+      if (Array.isArray(p.reopen)) {
+        for (const pid of p.reopen) {
+          const k = key(p.year, 'sub', pid), s = Object.prototype.hasOwnProperty.call(db.recs, k) ? db.recs[k] : null;
+          if (s && s.sig) db.recs[k] = Object.assign({}, s, { sig: '', signedAt: 0, at: Date.now() });
+        }
+        const u = person(db, me.id);
+        return { ok: 1, cfg: cfgOf(db), recs: visible(db, u), signs: signs(db, u) };
+      }
       return { ok: 1, cfg: cfgOf(db) };
     }
     if (op === 'setPin') {
@@ -414,5 +460,5 @@
     return { err: 'Bilinmeyen işlem.' };
   }
 
-  return { handle, score, itemScore, maddeler, normItem, normForms, grade, bandOf, team, key, prune, sha256, hashPin, rnd, clone, LTR, PTS, GMAX, HR };
+  return { handle, score, itemScore, maddeler, normItem, normForms, grade, bandOf, team, upTargets, upForm, upNorm, key, prune, sha256, hashPin, rnd, clone, LTR, PTS, GMAX, HR };
 });

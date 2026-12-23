@@ -101,7 +101,7 @@ Sonuç harfi: A 90–100 Üstün · B 75–89 Beklenenin Üstünde · C 50–74 
 - **Öz değerlendirmede kanaat notu yoktur**; öz puan, ilk iki kategorinin 100 üzerinden karşılığıdır (yetkinlik × 80 + görev × 10, 90'a bölünür).
 - Bir form, bütün maddeleri yanıtlandığında (yönetici değerlendirmesinde ayrıca kanaat notu verildiğinde) tamamlanmış sayılır. Maddeleri yarım kalan bir soru hesaba girmez; o ana kadarki puan "şimdilik" diye gösterilir.
 - Harf değerleri ile %80 / %10 ağırlıkları **Yönetim › Ayarlar › Puanlama**'dan, kanaat notunun üst sınırı ve soru ağırlıkları **Yönetim › Formlar**'dan değiştirilir.
-- "Yöneticimi değerlendir" formu İK formu değildir; puanı maddelerin düz ortalamasıdır.
+- Kısa formlar ("Yöneticimi Değerlendir", "Otomasyon Sorumlusunu Değerlendir", "Bölüm Müdürünü Değerlendir") İK formu değildir; puanı maddelerin düz ortalamasıdır.
 
 ## Soru formları
 
@@ -115,18 +115,35 @@ Sonuç harfi: A 90–100 Üstün · B 75–89 Beklenenin Üstünde · C 50–74 
 - **Varsayılana döndür** düğmesi, seçili formu uygulamayla gelen soru setine geri alır.
 - PDF çıktısı: 1. sayfa İK sonuç formu (yetkinlik tablosu, görev tanımı tablosu, kategoriler, toplam), 2. sayfa görüşler ve imzalar. İstenirse "Ek: seçilen ifadeler" sayfası da basılır (PDF önizlemesindeki kutucuk).
 
+## Kim kimi değerlendirir
+
+| Görev | Kendini | Teknisyen, Müşteri Temsilcisi, Mikro İhracat | Otomasyon Sorumlusu | Yönetici | Bölüm Müdürü |
+|---|---|---|---|---|---|
+| Bölüm Müdürü | – | İK formu | İK formu | İK formu | – |
+| Yönetici | öz | İK formu | İK formu | – | kısa form |
+| Otomasyon Sorumlusu | öz | İK formu | – | kısa form | kısa form |
+| Teknisyen, Müşteri Temsilcisi, Mikro İhracat | öz | – | kısa form | kısa form | kısa form |
+
+- **Yukarıdan aşağı** değerlendirme İK formuyla yapılır (ana sayfada *Ekibimi değerlendir*).
+- **Aşağıdan yukarı** değerlendirme kısa formlarla yapılır (ana sayfada *Değerlendireni değerlendir*): *Yöneticimi Değerlendir*, *Otomasyon Sorumlusunu Değerlendir* (uzak bağlantı, program yükleme, stok kodu, garanti kararı, ulaşılabilirlik, adil ve yardımsever tutum – 9 madde) ve *Bölüm Müdürünü Değerlendir* (8 soru). Her kısa formun sonunda iki yazılı görüş kutusu vardır.
+- Kısa formları **yalnızca bölüm müdürü görür**; yönetici ve otomasyon sorumlusu kendileri hakkında yazılanı göremez. Bölüm müdürü, kendisi için doldurulan formları kimin doldurduğuyla birlikte görür (form bunu en başta söyler).
+- Bölüm müdürü öz değerlendirme yapmaz.
+- **Yönetim › Genel bakış** bu çizelgenin canlı hâlidir: her kişi için hangi değerlendirmeyi yapacağı (Evet/Hayır) ve sonucu. *Kim, kimden puan aldı* görünümü aynı tabloyu puanı alan kişiye göre kurar. Kişinin satırına dokununca ayrıntı açılır: soru bazında karşılaştırma, ekibinin verdiği kısa formların madde madde dağılımı, **en düşük puan alan yönler** ve yazılı görüşler.
+- Bu düzen **Yönetim › Görevler**'den değiştirilir: *Değerlendirdiği görevler* (İK formu), *Bu görevdeki kişiyi kısa formla değerlendiren görevler*, *Kullanılan kısa form*, *Öz değerlendirme yapmaz*. Kısa formlar **Yönetim › Formlar**'dan düzenlenir veya çoğaltılır.
+- **v13 ve öncesinden gelen kurulumlar:** bölüm müdürünün ana sayfasında ve Genel bakış'ta "Yeni değerlendirme düzeni hazır" notu çıkar; **Düzeni uygula** bu çizelgeyi tek seferde kurar. Mevcut değerlendirmeler silinmez. Formlarını imzalamış ve yeni formu doldurması gereken kişilerin imzası kaldırılır; eksik formu doldurup yeniden imzalarlar.
+
 ## Kim neyi görür
 
 | Görev | Gördükleri |
 |---|---|
 | Teknisyen, Müşteri Temsilcisi, Mikro İhracat | Yalnızca kendi formları |
-| Sorumlu | Kendi formları ve teknisyenler için doldurduğu formlar. Teknisyenlerin öz değerlendirmesini görmez. |
+| Sorumlu | Kendi formları ve altındakiler (teknisyen, müşteri temsilcisi, mikro ihracat) için doldurduğu formlar. Onların öz değerlendirmesini görmez. |
 | Yönetici | Kendi formları, ekibi için doldurduğu formlar ve teknisyen, müşteri temsilcisi, mikro ihracat çalışanlarının öz değerlendirmesi. Sorumlunun öz değerlendirmesini görmez. |
 | Bölüm Müdürü | Her şey |
 
 - Öz değerlendirme, görme yetkisi olanlara **çalışan doldururken de** görünür (imza beklenmez). Ana sayfada kişinin kartında "Kendine verdiği puan" olarak yazar; dokununca formun tamamı salt okunur açılır.
 - **Soru yanındaki küçük etiketler:** Bir kişiyi değerlendirirken, o kişi hakkında görme yetkiniz olan diğer değerlendirmeler her sorunun başlığı yanında görünür. Yönetici, çalışanın kendine verdiği harfi / puanı görür (**Öz**). Bölüm müdürü hem çalışanınkini hem diğer değerlendirenlerinkini görür (**Öz**, **Yönetici**, **Sorumlu**); seçilen ifade de aynı etiketle işaretlenir. Sorumlu ve çalışanlar başkasının verdiğini görmez.
-- "Yöneticimi değerlendir" formunu yalnızca bölüm müdürü görür.
+- Kısa formları ("değerlendireni değerlendir": yönetici, otomasyon sorumlusu ve bölüm müdürü için doldurulanlar) yalnızca bölüm müdürü görür.
 - Bu yetkiler **Yönetim › Görevler** ekranından değiştirilir.
 
 ## Dosyalar

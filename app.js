@@ -17,6 +17,8 @@ const NOTES = {
   self: [['yorum', 'Yıl içindeki çalışmalarım ve performansımla ilgili görüşlerim', '', 4], ['beklenti', 'Kişisel beklentilerim', '', 3], ['egitim', 'Almak istediğim eğitimler', '', 2]],
   up: [['guclu', 'Yöneticimin güçlü bulduğum yönleri', '', 3], ['oneri', 'Yöneticime önerilerim', '', 3]],
 };
+// Kısa formlar ("değerlendireni değerlendir") yazılı görüş kutularının başlıklarını kendileri taşıyabilir (form.notes).
+const notesOf = (type, f) => type === 'up' && f && Array.isArray(f.notes) && f.notes.length ? f.notes : NOTES[type];
 
 /* Çalışma biçimi (MODE):  server = kendi sunucusu (server.js) · gh = veriler GitHub'daki özel depoda, şifreli (gh.js) · local = yalnızca bu cihaz */
 let MODE = 'local', ONLINE = true, BOOT = null, S = null, V = { name: 'login', step: 'roles' };
@@ -31,7 +33,7 @@ const GH = window.PDGh ? PDGh.device({ get: k => LS.get(k, null), set: (k, v) =>
 const GH_QUIET = 20000, GH_GAP = 300000, GH_MAX = 360000, GH_POLL = 120000;
 /* Sürüm numarası: her yayında bir artar ve sw.js'teki önbellek adıyla ("pd-v" + aynı sayı) BİRLİKTE değiştirilir. Ekranda "v12" gibi
    görünür; uygulama, yayındaki sw.js'e bakarak daha yeni bir sürüm olup olmadığını kendisi denetler (aşağıda: checkVersion). */
-const VERSION = 13;
+const VERSION = 14;
 const verTxt = () => 'v' + VERSION;
 
 /* ---------- Altyapı ---------- */
@@ -45,7 +47,7 @@ async function ghApi(op, p) {
   try {
     let r;
     if (op === 'sync') r = await GHS.sync(p.changes || []);
-    else if (op === 'saveConfig') r = await GHS.saveConfig(p.cfg);
+    else if (op === 'saveConfig') r = await GHS.saveConfig(p.cfg, Array.isArray(p.reopen) ? { reopen: p.reopen, year: p.year } : null);
     else if (op === 'reopen') r = await GHS.reopen(p.personId, p.year);
     else if (op === 'delRec') r = await GHS.delRec(p.k);
     else if (op === 'export') return { ok: 1, db: GHS.exportDb() };
@@ -224,10 +226,13 @@ const fnum = (n, d) => n == null ? '–' : String(+(+n).toFixed(d == null ? 2 : 
 const upper = s => String(s == null ? '' : s).toLocaleUpperCase('tr');
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
 const HALF = ['AB', 'BC', 'CD', 'DE'];      // görev tanımında iki ifadenin arası: 3,5 · 2,5 · 1,5 · 0,5 puan
-function formFor(type, aboutId) {
-  if (type === 'up') return cfg().forms[st().upFormId];
-  return cfg().forms[roleOf(person(aboutId)).formId];
+/* Değerlendirmenin formu: öz / yönetici değerlendirmesinde kişinin görevinin İK formu; aşağıdan yukarı değerlendirmede ('up')
+   değerlendirilen kişinin görevine bağlı kısa form (yönetici, otomasyon sorumlusu, bölüm müdürü…). c: ayarlar (taslak da olabilir). */
+function formOf(c, type, aboutId) {
+  const p = c.people.find(x => x.id === aboutId);
+  return type === 'up' ? C.upForm(c, p) : c.forms[(c.roles.find(r => r.id === (p && p.roleId)) || {}).formId];
 }
+const formFor = (type, aboutId) => formOf(cfg(), type, aboutId);
 function getRec(type, about, by) {
   by = by || S.me.id;
   const k = C.key(year(), type, by, about);
@@ -263,13 +268,15 @@ function refsFor(aboutId, exceptKey) {
   for (const x of out) if (x.dup) x.label += ' ' + initials(x.by.name);
   return out;
 }
-function tasks() {
-  const t = C.team(cfg(), S.me).map(p => ({ type: 'down', p }));
-  t.push({ type: 'self', p: S.me });
-  const m = person(S.me.managerId);
-  if (m && m.active && cfg().forms[st().upFormId]) t.push({ type: 'up', p: m });
+/* Bir kişinin yapacağı değerlendirmeler: ekibi (yukarıdan aşağı), kendisi (görevi öz değerlendirme yapıyorsa) ve
+   kısa formla değerlendirdiği kişiler (aşağıdan yukarı: yöneticisi, otomasyon sorumlusu, bölüm müdürü…). */
+function tasksFor(c, u) {
+  const t = C.team(c, u).map(p => ({ type: 'down', p }));
+  if (!(c.roles.find(r => r.id === u.roleId) || {}).noSelf) t.push({ type: 'self', p: u });
+  for (const p of C.upTargets(c, u).reverse()) t.push({ type: 'up', p });      // en yakından yukarı doğru: sorumlu, yönetici, bölüm müdürü
   return t;
 }
+const tasks = () => tasksFor(cfg(), S.me);
 function stat(type, about, by) {
   const rec = getRec(type, about, by), form = formFor(type, about);
   if (!form) return { rec, form: null, sc: { answered: 0, total: 0, complete: false, final: null, secs: [] }, state: 'new' };
@@ -482,6 +489,7 @@ function vHome() {
     else if (S.gh && S.gh.root && cfg().people.some(p => p.active && p.id !== me.id && !p.hasPin)) h += '<div class="note info"><b>Sıradaki adım:</b> personelinizin uygulamaya girebilmesi için kişisel bağlantılarını üretip gönderin. <button class="link" data-a="topersonel">Yönetim › Personel’i aç</button></div>';
   }
   if (lock) h += '<div class="note ok"><b>Değerlendirmeleriniz imzalandı ve gönderildi</b> (' + fdate(subOf(me.id).signedAt) + '). Formlar kilitlidir; ' + (isAdmin() ? 'değişiklik gerekiyorsa Yönetim › Genel bakış’ta kendi adınıza dokunup imzanızı kaldırabilirsiniz.' : 'değişiklik gerekiyorsa bölüm müdürünüze başvurun.') + '</div>';
+  h += schemeNote();
   let n = 1;
   const down = sts.filter(x => x.type === 'down');
   if (down.length) {
@@ -492,10 +500,16 @@ function vHome() {
     }
     h += '</div>';
   }
-  h += '<div class="step"><h2><em>' + (n++) + '</em>Kendimi değerlendir</h2>' + sts.filter(x => x.type === 'self').map(card).join('') +
+  const self = sts.filter(x => x.type === 'self');          // görevi öz değerlendirme yapmıyorsa (ör. bölüm müdürü) bu adım yoktur
+  if (self.length) h += '<div class="step"><h2><em>' + (n++) + '</em>Kendimi değerlendir</h2>' + self.map(card).join('') +
     (seers.length ? '<p class="foot" style="text-align:left;margin-top:4px">Öz değerlendirmenizi ' + esc(seerTxt) + ' görebilir; siz doldururken de görünür.</p>' : '') + '</div>';
   const up = sts.filter(x => x.type === 'up');
-  if (up.length) h += '<div class="step"><h2><em>' + (n++) + '</em>Değerlendireni değerlendir</h2>' + up.map(card).join('') + '<p class="foot" style="text-align:left;margin-top:4px">Bu değerlendirmeyi yöneticiniz göremez; yalnızca bölüm müdürü görür.</p></div>';
+  if (up.length) {
+    // Kısa formlar: yönetici, otomasyon sorumlusu, bölüm müdürü… Yalnızca bölüm müdürü görür; değerlendirilen diğer kişiler kendi hakkındakini göremez.
+    const hid = up.filter(x => !roleOf(x.p).admin).map(x => x.p.name), hidTxt = hid.length > 1 ? hid.slice(0, -1).join(', ') + ' ve ' + hid[hid.length - 1] : hid[0];
+    h += '<div class="step"><h2><em>' + (n++) + '</em>Değerlendireni değerlendir</h2>' + up.map(card).join('') + '<p class="foot" style="text-align:left;margin-top:4px">' + (up.length > 1 ? 'Bu değerlendirmeleri' : 'Bu değerlendirmeyi') + ' yalnızca bölüm müdürü görür' +
+      (hid.length ? '; ' + esc(hidTxt) + (hid.length > 1 ? ' kendileri' : ' kendisi') + ' hakkında yazılanı göremez.' : '.') + '</p></div>';
+  }
   h += '<div class="step"><h2><em>' + n + '</em>İmzala ve gönder</h2>' + (lock
     ? '<div class="pcard"><div class="main"><span class="av dark">✓</span><span class="pinfo"><b>İmzalandı</b><small>' + fdate(subOf(me.id).signedAt) + '</small></span><img class="sigimg" src="' + subOf(me.id).sig + '" alt="İmza" style="max-height:44px"></div></div>'
     : '<div class="pcard"><button class="main" data-a="sign"><span class="av">✎</span><span class="pinfo"><b>İmza bölümü</b><small>' + (done === ts.length ? 'Tüm değerlendirmeler tamam – imzalayabilirsiniz' : (ts.length - done) + ' değerlendirme henüz tamamlanmadı') + '</small></span><span class="pill' + (done === ts.length ? ' done' : '') + '">' + (done === ts.length ? 'Hazır' : 'Bekliyor') + '</span></button></div>') + '</div>';
@@ -525,17 +539,17 @@ function vEval() {
   if (!f) return topbar('Form bulunamadı', '', 'home') + '<div class="wrap"><div class="note">Bu görev için tanımlı bir değerlendirme formu yok. Yönetim › Görevler ekranından form atayın.</div></div>';
   const hr = f.kind !== 'up', hasGor = hr && f.sections.some(s => s.kind === 'gor');
   const who = V.type === 'self' ? (c.by === S.me.id ? 'Kendi değerlendirmem' : c.about.name + ' – öz değerlendirme') : c.about.name;
-  const kim = V.type === 'self' ? 'sizi' : V.type === 'up' ? 'yöneticinizi' : 'kişiyi';
-  const subt = (V.type === 'up' ? 'Yöneticimi değerlendir' : (c.about.title || roleOf(c.about).name)) + (c.by !== S.me.id ? ' · Değerlendiren: ' + (person(c.by) || {}).name : '');
+  const kim = V.type === 'self' ? 'sizi' : V.type === 'up' ? 'değerlendirdiğiniz kişiyi' : 'kişiyi';
+  const subt = (V.type === 'up' ? f.name : (c.about.title || roleOf(c.about).name)) + (c.by !== S.me.id ? ' · Değerlendiren: ' + (person(c.by) || {}).name : '');
   let h = topbar(who, subt, 'back', V.type !== 'up' || isAdmin() ? '<button class="tbtn" data-a="pdf" data-type="' + V.type + '" data-id="' + V.about + '" data-by="' + c.by + '">PDF</button>' : '');
   h += '<div class="wrap"><div class="ehead"><div class="bar"><i id="pbar" style="width:' + (c.sc.total ? c.sc.answered / c.sc.total * 100 : 0) + '%"></i></div><div class="meta"><span id="pcount"></span><span id="pscore"></span></div></div>';
   if (c.ro) h += '<div class="note info">' + (c.by !== S.me.id ? 'Bu formu yalnızca görüntülüyorsunuz.' : 'Form imzalandığı için kilitlidir.') + '</div>';
-  else h += '<div class="note info">' + (hr
+  else h += (!hr && f.intro ? '<div class="note ok">' + esc(f.intro) + '</div>' : '') + '<div class="note info">' + (hr
     ? '<b>Her madde için</b> ' + kim + ' en iyi tanımlayan ifadeyi seçin. Yetkinlik sorularında harf (A–E), maddelerin ortalamasından çıkar ve İK formundaki ağırlığıyla puana girer' + (hasGor ? '; görev tanımı sorularında her görev 0–4 puan alır' : '') + '. '
     : (f.sections.some(s => s.items.some(it => mds(it).length > 1)) ? 'Her soru birkaç maddeden oluşur. <b>Her madde için</b> ' + kim + ' en iyi tanımlayan ifadeyi seçin; sorunun puanı maddelerinin ortalamasıdır. ' : 'Her soru için ' + kim + ' en iyi tanımlayan ifadeyi seçin. ')) +
     (V.type === 'self' ? 'Dürüst bir değerlendirme, gelişiminiz için en değerli olandır. ' : '') + 'Seçimleriniz otomatik kaydedilir.</div>' +
     // A düzeyi bilerek neredeyse ulaşılmaz yazılmıştır (A'ları çok olan kişi terfi adayıdır)
-    '<div class="note atop"><b>A' + (hasGor ? ' ve görevlerdeki 4 puan' : '') + ' neredeyse ulaşılmaz bir düzeydir:</b> kusursuz, yıl boyunca tek bir istisnası olmayan ve başkalarına örnek gösterilen kişi içindir. Tek bir istisna bile varsa ' + (hasGor ? 'B’yi (3 puanı)' : 'B’yi') + ' seçin; çok iyi bir ' + (V.type === 'up' ? 'yöneticinin' : 'çalışanın') + ' karşılığı B’dir.</div>';
+    '<div class="note atop"><b>A' + (hasGor ? ' ve görevlerdeki 4 puan' : '') + ' neredeyse ulaşılmaz bir düzeydir:</b> kusursuz, yıl boyunca tek bir istisnası olmayan ve başkalarına örnek gösterilen kişi içindir. Tek bir istisna bile varsa ' + (hasGor ? 'B’yi (3 puanı)' : 'B’yi') + ' seçin; ' + (V.type === 'up' ? 'çok iyi olanın' : 'çok iyi bir çalışanın') + ' karşılığı B’dir.</div>';
   h += '<div class="lgd">' + LTR.map(L => '<span>' + grChip(L) + esc(lv[L]) + (hr ? '<small>' + fnum(st().scale[L]) + '</small>' : '') + '</span>').join('') + '</div>';
   if (c.refs.length) {
     h += '<div class="note ok refsum"><b>Karşılaştırma:</b> ' + c.refs.map(rf => '<span class="rsi"><span class="rf ' + rf.cls + '"><i>' + esc(rf.label) + '</i></span>' + esc(rf.self ? 'kendine verdiği puan' : rf.mine ? 'sizin değerlendirmeniz' : rf.by.name) + ': ' +
@@ -570,7 +584,7 @@ function vEval() {
   if (V.type === 'down' && c.sc.km) {
     h += '<div class="fld"><label>Kanaat notu (0 – ' + c.sc.km + ')</label><small>Formdaki sorularla ölçülemeyen genel kanaatiniz. Toplam puana doğrudan eklenir.</small><div class="kan"><input type="range" min="0" max="' + c.sc.km + '" step="0.5" value="' + (rec.kanaat == null ? 0 : rec.kanaat) + '" data-kan' + (c.ro ? ' disabled' : '') + '><output id="kanv">' + (rec.kanaat == null ? 'Verilmedi' : fmt(+rec.kanaat)) + '</output></div></div>';
   }
-  for (const [k, label, hint, rows] of NOTES[V.type]) {
+  for (const [k, label, hint, rows] of notesOf(V.type, f)) {
     h += '<div class="fld"><label>' + esc(label) + '</label>' + (hint ? '<small>' + esc(hint) + '</small>' : '') + '<textarea rows="' + rows + '" data-note="' + k + '"' + (c.ro ? ' readonly' : '') + '>' + esc(rec.notes[k] || '') + '</textarea></div>';
   }
   if (V.type === 'down') {
@@ -613,7 +627,7 @@ function paintEval() {
 function vSign() {
   const ts = tasks().map(t => Object.assign({}, t, stat(t.type, t.p.id))), miss = ts.filter(x => x.state !== 'done');
   let h = topbar('İmzala ve gönder', S.me.name, 'home') + '<div class="wrap">';
-  h += miss.length ? '<div class="note"><b>' + miss.length + ' değerlendirme tamamlanmadı:</b> ' + miss.map(x => esc(x.type === 'self' ? 'Kendi değerlendirmem' : x.type === 'up' ? 'Yöneticimi değerlendir' : x.p.name)).join(', ') + '. Tamamlamadan imzalamanız önerilmez.</div>'
+  h += miss.length ? '<div class="note"><b>' + miss.length + ' değerlendirme tamamlanmadı:</b> ' + miss.map(x => esc(x.type === 'self' ? 'Kendi değerlendirmem' : x.type === 'up' ? x.p.name + ' (' + x.form.name + ')' : x.p.name)).join(', ') + '. Tamamlamadan imzalamanız önerilmez.</div>'
     : '<div class="note ok">Tüm değerlendirmeleriniz tamamlandı.</div>';
   h += '<div class="q"><div class="fld"><label>İmzanız</label><small>Parmağınızla, kalemle veya fareyle imzalayın. İmzaladıktan sonra formlarınız kilitlenir ve PDF çıktılarında bu imza yer alır.</small><div class="sig" id="sigbox"><canvas id="sigc" width="700" height="240"></canvas></div></div>' +
     '<div class="row"><button class="btn ghost" data-a="sigclear">Temizle</button><span class="sp"></span><button class="btn red" data-a="dosign">İmzala ve gönder</button></div></div></div>';
@@ -641,8 +655,9 @@ function vPrint() {
   const hr = sc.method === 'hr', ek = hr && V.ek !== false, down = V.type === 'down', g = C.grade(sc.final, s), sub = subOf(by);
   const dept = (cfg().departments.find(d => d.id === roleOf(about).deptId) || {}).name || '';
   const selfNotes = (down && (S.recs[C.key(year(), 'self', V.about, V.about)] || {}).notes) || {};
-  const heading = V.type === 'self' ? 'PERFORMANS ÖZ DEĞERLENDİRME FORMU' : V.type === 'up' ? 'YÖNETİCİ DEĞERLENDİRME FORMU' : 'PERFORMANS DEĞERLENDİRME SONUÇ FORMU';
-  V.title = about.name + '_' + year() + '_' + (V.type === 'self' ? 'Oz_Degerlendirme' : V.type === 'up' ? 'Yonetici_Degerlendirme' : 'Performans');
+  // Kısa formlarda (aşağıdan yukarı) başlık formun adıdır: "Yöneticimi Değerlendir", "Otomasyon Sorumlusunu Değerlendir", "Bölüm Müdürünü Değerlendir"…
+  const heading = V.type === 'self' ? 'PERFORMANS ÖZ DEĞERLENDİRME FORMU' : V.type === 'up' ? upper(f.name) + ' FORMU' : 'PERFORMANS DEĞERLENDİRME SONUÇ FORMU';
+  V.title = about.name + '_' + year() + '_' + (V.type === 'self' ? 'Oz_Degerlendirme' : V.type === 'up' ? String(f.name).replace(/[^\wığüşöçİĞÜŞÖÇ]+/g, '_') + '_' + evr.name : 'Performans');
   const secOf = id => sc.secs.find(z => z.id === id) || {};
   const box = (t, v, cls) => '<div class="box ' + (cls || '') + '"><b>' + t + '</b>' + esc(v || '') + '</div>';
   const sgn = (ttl, name, date, img, wet) => '<table class="sg"><tr><th colspan="3">' + ttl + '</th></tr><tr><td><small>Adı Soyadı</small>' + esc(name) + '</td><td><small>Tarih</small>' + (date || (wet ? '…… / …… / …………' : '')) + '</td><td><small>İmza</small>' + (img ? '<img src="' + img + '" alt="imza">' : '') + '</td></tr></table>';
@@ -664,9 +679,9 @@ function vPrint() {
       }
       h += '<tr><th>Bölüm puanı</th><th class="c" colspan="2">' + fmt(secOf(sec.id).score) + '</th></tr></table>';
     }
-    h += '<table><tr class="tot"><td>YÖNETİCİ PUANI</td><td class="c" style="width:26mm">' + fmt(sc.final) + '</td><td class="c" style="width:70mm">' + gtxt + '</td></tr></table>' +
+    h += '<table><tr class="tot"><td>TOPLAM PUAN</td><td class="c" style="width:26mm">' + fmt(sc.final) + '</td><td class="c" style="width:70mm">' + gtxt + '</td></tr></table>' +
       '<div class="leg">' + s.bands.map((b, i) => b[0] + ' – ' + esc(b[2]) + ' (' + rng(b, i) + ')').join(' &nbsp;·&nbsp; ') + (sc.complete ? '' : ' &nbsp;·&nbsp; <b>Değerlendirme henüz tamamlanmadı.</b>') + '</div>' +
-      '<h4>Görüşler</h4>' + NOTES.up.map(([k, label]) => box(label, rec.notes[k])).join('') + sgn('DEĞERLENDİREN', evr.name, sub && sub.sig ? fdate(sub.signedAt) : '', sub && sub.sig, !(sub && sub.sig));
+      '<h4>Görüşler</h4>' + notesOf('up', f).map(([k, label]) => box(esc(label), rec.notes[k])).join('') + sgn('DEĞERLENDİREN', evr.name, sub && sub.sig ? fdate(sub.signedAt) : '', sub && sub.sig, !(sub && sub.sig));
     return h + '</div></div>';
   }
 
@@ -746,8 +761,9 @@ function vPrint() {
 /* --- Yönetim --- */
 const TABS = [['ozet', 'Genel bakış'], ['personel', 'Personel'], ['gorevler', 'Görevler'], ['formlar', 'Formlar'], ['ayarlar', 'Ayarlar']];
 function vAdmin() {
-  if (!D) { D = C.clone(cfg()); C.normForms(D.forms); if (!D.settings.hr) D.settings.hr = C.clone(C.HR); Ddirty = false; }
-  let h = topbar('Yönetim', st().company + ' · ' + year() + ' · ' + verTxt(), 'home') + '<div class="tabs">' + TABS.map(([k, t]) => '<button class="' + (V.tab === k ? 'on' : '') + '" data-a="tab" data-tab="' + k + '">' + t + '</button>').join('') + '</div><div class="wrap wide">';
+  // Taslakta "değerlendireni değerlendir" ayarı her zaman görev bazlıdır (eski düzendeki veri de buna çevrilir; davranış aynı kalır).
+  if (!D) { D = C.upNorm(C.clone(cfg())); C.normForms(D.forms); if (!D.settings.hr) D.settings.hr = C.clone(C.HR); Ddirty = false; }
+  let h = topbar('Yönetim', st().company + ' · ' + year() + ' · ' + verTxt(), 'home') + '<div class="tabs">' + TABS.map(([k, t]) => '<button class="' + (V.tab === k ? 'on' : '') + '" data-a="tab" data-tab="' + k + '">' + t + '</button>').join('') + '</div><div class="wrap wide' + (V.tab === 'ozet' ? ' xl' : '') + '">';
   if (MODE === 'gh' && !ghRoot()) h += '<div class="note info">' + esc(PDGh.MSG.root) + ' Bu ekranları görüntüleyebilirsiniz.</div>';
   h += { ozet: aOzet, personel: aPersonel, gorevler: aGorevler, formlar: aFormlar, ayarlar: aAyarlar }[V.tab]();
   h += '</div><div class="savebar' + (Ddirty ? ' on' : '') + '" id="savebar"><div class="in"><span>Kaydedilmemiş değişiklikler var</span><span class="sp"></span><button class="btn ghost sm" data-a="discard">Vazgeç</button><button class="btn red sm" data-a="savecfg">Kaydet</button></div></div>';
@@ -760,41 +776,83 @@ function evBadge(r) {
   const sc = C.score(f, r, st()), by = person(r.by) || { name: '?' };
   return '<span class="ev">' + (r.type === 'self' ? '' : '<small>' + esc(by.name) + '</small> ') + (sc.complete ? '<b class="scr">' + fmt(sc.final) + '</b> ' + gradeHtml(sc.final) : '<span class="pill wip">' + sc.answered + '/' + sc.total + '</span>') + '</span>';
 }
-function upAvg(pid) {
-  const rs = recsAbout(pid, 'up'), f = cfg().forms[st().upFormId]; if (!f) return null;
-  const v = rs.map(r => C.score(f, r, st())).filter(s => s.complete).map(s => s.final);
-  return v.length ? { avg: v.reduce((a, b) => a + b, 0) / v.length, n: v.length } : null;
+/* --- Genel bakış ---
+   "Kim, kime puan verdi" tablosu (bölümün kendi çizelgesindeki düzen): satırlar kişiler, sütunlar değerlendirilen görevler.
+   Her sütun çifti: kişi o değerlendirmeyi yapacak mı (✓ / boş kutu) ve sonucu. İkinci görünüm aynı tabloyu puanı alan kişiye göre
+   kurar ("kim, kimden puan aldı"). Aynı kişilerce değerlendirilen ve aynı kişileri değerlendiren görevler tek sütunda toplanır
+   (ör. teknisyen + müşteri temsilcisi + yedek parça / mikro ihracat). */
+function ozData() {
+  const c = cfg(), ppl = c.people.filter(p => p.active), rid = id => (person(id) || {}).roleId, pairs = [], sig = {};
+  // Görev tanımlarına göre yapılması beklenen bütün değerlendirmeler
+  for (const p of ppl) for (const t of tasksFor(c, p)) if (formFor(t.type, t.p.id)) pairs.push({ type: t.type, by: p.id, about: t.p.id });
+  for (const x of pairs) {
+    if (x.type === 'self') continue;
+    const a = rid(x.by), b = rid(x.about);
+    (sig[a] = sig[a] || {})['>' + b + ':' + x.type] = 1; (sig[b] = sig[b] || {})['<' + a + ':' + x.type] = 1;
+  }
+  const groups = [];
+  c.roles.forEach((r, i) => {
+    if (!sig[r.id]) return;                                    // kimseyi değerlendirmeyen, kimsenin de değerlendirmediği görev: sütunu olmaz
+    const s = Object.keys(sig[r.id]).sort().join(' ');
+    let g = groups.find(z => z.s === s);
+    if (!g) groups.push(g = { s, ids: [], names: [], ord: i });
+    g.ids.push(r.id); g.names.push(shortRole(r)); g.ord = Math.max(g.ord, i);
+  });
+  groups.sort((a, b) => b.ord - a.ord);                        // çizelgedeki sıra: en alttaki görevden bölüm müdürüne doğru
+  return { ppl, pairs, groups, rid };
+}
+const ozScore = x => { const r = S.recs[C.key(year(), x.type, x.by, x.about)]; return r ? C.score(formFor(x.type, x.about), r, st()) : null; };
+/* Tablodaki bir hücre: tek değerlendirme → harf ve puan (sürüyorsa yanıtlanan / toplam madde, başlanmadıysa "Bekliyor");
+   birden çok kişi (ör. yöneticinin ekibine verdikleri) → tamamlananların ortalaması ve kaç kişinin tamamlandığı. */
+function ozCell(list) {
+  const scs = list.map(ozScore), val = v => gradeHtml(v) + '<b class="scr">' + fmt(v) + '</b>';
+  if (scs.length === 1) {
+    const sc = scs[0];
+    return !sc ? '<span class="pill">Bekliyor</span>' : sc.complete ? val(sc.final) : '<span class="pill wip" title="Yanıtlanan / toplam madde">' + sc.answered + ' / ' + sc.total + '</span>';
+  }
+  const done = scs.filter(sc => sc && sc.complete), busy = scs.some(sc => sc && !sc.complete);
+  return (done.length ? val(done.reduce((a, sc) => a + sc.final, 0) / done.length) : '') +
+    '<small><span class="pill' + (done.length === scs.length ? ' done' : done.length || busy ? ' wip' : '') + '" title="Tamamlanan / değerlendirilecek kişi' + (done.length ? '; puan tamamlananların ortalamasıdır' : '') + '">' + done.length + ' / ' + scs.length + ' kişi</span></small>';
 }
 function aOzet() {
-  const ppl = cfg().people.filter(p => p.active);
-  const nSigned = ppl.filter(p => signed(p.id)).length;
-  let h = '<div class="row" style="margin:6px 0 14px"><div><h1 style="font-size:20px">' + year() + ' değerlendirme durumu</h1><p style="color:var(--mute);font-size:14px">' + nSigned + ' / ' + ppl.length + ' kişi formlarını imzalayıp gönderdi</p></div><span class="sp"></span><button class="btn ghost sm" data-a="csv">Excel\'e aktar (CSV)</button></div>';
+  const d = ozData(), ppl = d.ppl, got = V.oz === 'got';
+  const nSigned = ppl.filter(p => signed(p.id)).length, nDone = d.pairs.filter(x => { const sc = ozScore(x); return !!(sc && sc.complete); }).length;
+  const cols = d.groups.filter(g => d.pairs.some(x => x.type !== 'self' && g.ids.includes(d.rid(got ? x.by : x.about))));
+  let h = '<div class="row" style="margin:6px 0 14px"><div><h1 style="font-size:20px">' + year() + ' değerlendirme durumu</h1><p style="color:var(--mute);font-size:14px">' + nDone + ' / ' + d.pairs.length + ' değerlendirme tamamlandı · ' + nSigned + ' / ' + ppl.length + ' kişi formlarını imzalayıp gönderdi</p></div><span class="sp"></span><button class="btn ghost sm" data-a="csv">Excel\'e aktar (CSV)</button></div>';
+  h += schemeNote();
+  h += '<div class="row" style="margin-bottom:10px"><div class="seg"><button class="' + (got ? '' : 'on') + '" data-a="ozview" data-v="gave">Kim, kime puan verdi</button><button class="' + (got ? 'on' : '') + '" data-a="ozview" data-v="got">Kim, kimden puan aldı</button></div></div>';
   h += '<div class="note info" style="margin-bottom:12px">Ayrıntıyı görmek, imzayı kaldırmak' + (canDelRec() ? ' ya da bir <b>değerlendirmeyi silmek</b>' : '') + ' için kişinin satırına dokunun.</div>';
-  // Sütun başlıklarının altında ne anlama geldikleri yazar: kim, kime verdi.
-  const th = (t, sub) => '<th>' + t + '<small>' + sub + '</small></th>', uf = cfg().forms[st().upFormId];
-  h += '<div class="tblw"><table class="t"><tr><th>Personel</th>' + th('Öz değerlendirme', 'kişinin kendine verdiği') + th('Yönetici değerlendirmeleri', 'üstlerinin bu kişiye verdiği') +
-    th('Yöneticisine verdiği', 'bu kişinin kendi yöneticisine verdiği') + th('Ekibinin verdiği puan', 'ekibinin bu kişiye verdiği (ortalama)') + th('İmza', 'formlarını gönderdi mi') + '</tr>';
+  const yn = '<th class="yn">Evet/<wbr>Hayır</th><th class="pv">Puan</th>', N = 4 + cols.length * 2;
+  h += '<div class="tblw"><table class="t mx"><tr><th rowspan="3" class="pn">Personel</th><th colspan="2" rowspan="2" class="gl gt">Kendine verdiği puan</th>' +
+    (cols.length ? '<th colspan="' + cols.length * 2 + '" class="gl gs">' + (got ? 'Kimden aldığı puan' : 'Kime verdiği puan') + '</th>' : '') + '<th rowspan="3" class="gl">İmza</th></tr>' +
+    '<tr>' + cols.map(g => '<th colspan="2" class="gl gt">' + g.names.map(esc).join('<i> · </i>') + '</th>').join('') + '</tr><tr>' + yn + cols.map(() => yn).join('') + '</tr>';
+  // Evet → yapılacak değerlendirme var: sonucu yazılır.  Hayır → neden yapılmadığı yazılır (çizelgedeki gibi).
+  const cell = (list, why) => list.length ? '<td class="yn"><span class="yb on">✓</span></td><td class="pv">' + ozCell(list) + '</td>' : '<td class="yn"><span class="yb"></span></td><td class="pv na">' + why + '</td>';
   for (const r of cfg().roles) {
     const g = ppl.filter(p => p.roleId === r.id); if (!g.length) continue;
-    h += '<tr class="grpr"><td colspan="6">' + esc(r.name) + '</td></tr>';
+    h += '<tr class="grpr"><td colspan="' + N + '">' + esc(r.name) + '</td></tr>';
     for (const p of g) {
-      const self = recsAbout(p.id, 'self')[0], downs = recsAbout(p.id, 'down'), ua = upAvg(p.id);
-      const upWip = recsAbout(p.id, 'up').length - (ua ? ua.n : 0);          // "Yöneticimi değerlendir" formuna başlamış ama bitirmemiş kişi sayısı
-      // Bu kişinin kendi yöneticisi için doldurduğu form ("Yöneticimi değerlendir"): yöneticinin adı + puan / kaç soru yanıtlandı / yok
-      const mgr = p.managerId ? person(p.managerId) : null, mine = mgr ? recsAbout(mgr.id, 'up').find(x => x.by === p.id) : null, msc = mine && uf ? C.score(uf, mine, st()) : null;
-      const upCell = !mgr ? '–' : '<span class="ev"><small>' + esc(mgr.name) + '</small> ' + (!mine ? '<span class="pill">Yok</span>' : msc && msc.complete ? '<b class="scr">' + fmt(msc.final) + '</b> ' + gradeHtml(msc.final) : '<span class="pill wip">' + (msc ? msc.answered + '/' + msc.total : 'başladı') + '</span>') + '</span>';
-      h += '<tr class="clk" data-a="person" data-id="' + p.id + '"><td><b>' + esc(p.name) + '</b><br><small style="color:var(--mute)">' + esc(p.title || '') + '</small></td><td>' + (self ? evBadge(self) : '<span class="pill">Yok</span>') + '</td><td>' + (downs.map(evBadge).join('') || '<span class="pill">Yok</span>') + '</td><td>' + upCell + '</td><td>' + ((ua ? '<b class="scr">' + fmt(ua.avg) + '</b> ' + gradeHtml(ua.avg) + ' <small style="color:var(--mute)">(' + ua.n + ' kişi)</small>' : '') + (upWip > 0 ? (ua ? '<br>' : '') + '<span class="pill wip">' + upWip + ' kişi dolduruyor</span>' : '') || '–') + '</td><td>' + (signed(p.id) ? '<span class="pill done">' + fdate(subOf(p.id).signedAt) + '</span>' : '<span class="pill">Bekliyor</span>') + '</td></tr>';
+      h += '<tr class="clk" data-a="person" data-id="' + p.id + '"><td><b>' + esc(p.name) + '</b><br><small style="color:var(--mute)">' + esc(p.title || '') + '</small></td>' +
+        cell(d.pairs.filter(x => x.type === 'self' && x.by === p.id), 'Değerlendirme yapmayacak') +
+        cols.map(c => {
+          const list = d.pairs.filter(x => x.type !== 'self' && (got ? x.about === p.id && c.ids.includes(d.rid(x.by)) : x.by === p.id && c.ids.includes(d.rid(x.about))));
+          const peers = ppl.some(q => q.id !== p.id && c.ids.includes(q.roleId));
+          return cell(list, c.ids.includes(p.roleId) ? (peers ? 'Zaten kendisi veya dengi' : 'Zaten kendisi') : got ? 'Değerlendirmeyecek' : 'Değerlendirme yapmayacak');
+        }).join('') +
+        '<td class="gl sg">' + (signed(p.id) ? '<span class="pill done">' + fdate(subOf(p.id).signedAt) + '</span>' : '<span class="pill">Bekliyor</span>') + '</td></tr>';
     }
   }
-  return h + '</table></div><p class="foot">Ayrıntı ve karşılaştırma için bir satıra dokunun.</p>';
+  return h + '</table></div><p class="foot" style="text-align:left"><b>Evet / Hayır:</b> ' + (got ? 'o görevdekiler bu kişiyi değerlendirecek mi' : 'kişi o değerlendirmeyi yapacak mı') + ' (Yönetim › Görevler’deki tanımlardan gelir). <b>Puan:</b> tamamlandıysa harf ve puan; sürüyorsa yanıtlanan / toplam madde; birden çok kişi söz konusuysa tamamlananların ortalaması ve kaç kişinin tamamlandığı.</p>';
 }
 function vPerson() {
   const p = person(V.id), f = formFor('self', p.id), self = recsAbout(p.id, 'self')[0], downs = recsAbout(p.id, 'down'), ups = recsAbout(p.id, 'up');
+  const nm = id => (person(id) || {}).name || '?';
   let h = topbar(p.name, p.title || roleOf(p).name, 'adminback') + '<div class="wrap wide">';
   h += '<div class="row" style="margin-bottom:12px"><span class="pill ' + (signed(p.id) ? 'done' : '') + '">' + (signed(p.id) ? 'İmzaladı: ' + fdate(subOf(p.id).signedAt) : 'Henüz imzalamadı') + '</span>' + (signed(p.id) ? '<button class="btn ghost sm" data-a="reopen" data-id="' + p.id + '">İmzayı kaldır / formları yeniden aç</button>' : '') + '</div>';
   // Sil: deneme amaçlı ya da yanlış kişi adına doldurulmuş değerlendirmeler için (GitHub kullanımında yalnızca kurulumu yapan bölüm müdürü)
   const canDel = canDelRec();
-  const rowsFor = (list, label) => list.map(r => '<div class="pcard"><button class="main" data-a="open" data-type="' + r.type + '" data-id="' + r.about + '" data-by="' + r.by + '"><span class="av">' + esc(initials((person(r.by) || {}).name)) + '</span><span class="pinfo"><b>' + label + '</b><small>Değerlendiren: ' + esc((person(r.by) || {}).name) + ' · ' + fdate(r.at) + '</small></span>' + evBadge(Object.assign({}, r, { type: r.type })).replace(/<small>.*?<\/small> /, '') + '</button><button class="side" data-a="pdf" data-type="' + r.type + '" data-id="' + r.about + '" data-by="' + r.by + '">PDF</button>' +
+  // gave: kişinin yaptığı değerlendirmeler listesi (kimi değerlendirdiği yazılır); değilse hakkındaki değerlendirmeler (kimin yaptığı yazılır)
+  const rowsFor = (list, label, gave) => list.map(r => '<div class="pcard"><button class="main" data-a="open" data-type="' + r.type + '" data-id="' + r.about + '" data-by="' + r.by + '"><span class="av">' + esc(initials(nm(gave ? r.about : r.by))) + '</span><span class="pinfo"><b>' + (typeof label === 'function' ? label(r) : label) + '</b><small>' + (gave ? 'Değerlendirilen: ' + esc(nm(r.about)) : 'Değerlendiren: ' + esc(nm(r.by))) + ' · ' + fdate(r.at) + '</small></span>' + evBadge(r).replace(/<small>.*?<\/small> /, '') + '</button><button class="side" data-a="pdf" data-type="' + r.type + '" data-id="' + r.about + '" data-by="' + r.by + '">PDF</button>' +
     (canDel ? '<button class="side del" data-a="delrec" data-k="' + esc(r.k) + '" title="Bu değerlendirmeyi sil">Sil</button>' : '') + '</div>').join('');
   h += '<div class="step"><h2>Bu kişi hakkındaki değerlendirmeler</h2>' + (rowsFor(self ? [self] : [], 'Öz değerlendirme') + rowsFor(downs, 'Yönetici değerlendirmesi') || '<div class="note info">Henüz değerlendirme yok.</div>') + '</div>';
   const cols = (self ? [self] : []).concat(downs);
@@ -820,24 +878,69 @@ function vPerson() {
     h += foot(hr ? 'TOPLAM PERFORMANS' : 'Toplam puan', sc => '<b>' + fmt(sc.final) + '</b> ' + gradeHtml(sc.final)) + '</table></div><p class="foot" style="text-align:left">' +
       (hr ? 'Harfin yanındaki küçük harfler, sorunun maddelerine soldan sağa verilen yanıtlardır (maddeler aynı harfi aldıysa gösterilmez). Öz değerlendirmede kanaat notu yoktur; toplamı, kanaat notu hariç 100 üzerinden puandır.' : 'Harfler, sorunun altında yazılı maddelere soldan sağa karşılık gelir.') + '</p></div>';
   }
-  const uf = cfg().forms[st().upFormId];
+  // Aşağıdan yukarı değerlendirmeler (kısa form): yöneticiyi / otomasyon sorumlusunu ekibi, bölüm müdürünü bütün çalışanlar değerlendirir.
+  const uf = C.upForm(cfg(), p);
   if (ups.length && uf) {
-    h += '<div class="step"><h2>Ekibinin bu yönetici için değerlendirmesi (' + ups.length + ')</h2>' + rowsFor(ups, 'Yönetici değerlendirmesi (aşağıdan yukarı)') + '<p class="foot" style="text-align:left;margin:2px 0 10px">Bu değerlendirmeleri yalnızca bölüm müdürü görür; yöneticinin kendisi göremez.</p><div class="tblw"><table class="t cmp"><tr><th>Soru ve maddeleri</th>' + LTR.map(L => '<th><span class="gr ' + L + '">' + L + '</span></th>').join('') + '<th>Ort.</th></tr>';
+    const boss = !!roleOf(p).admin, scl = st().scale, low = [];
+    let tb = '';
     for (const sec of uf.sections) for (const it of sec.items) {
       const ms = mds(it);
-      if (ms.length > 1 || mName(it, ms[0], 0)) h += '<tr class="grpr"><td colspan="7">' + esc(it.t) + '</td></tr>';
+      if (ms.length > 1 || mName(it, ms[0], 0)) tb += '<tr class="grpr"><td colspan="7">' + esc(it.t) + '</td></tr>';
       ms.forEach((m, k) => {      // her madde için: hangi harfi kaç kişi verdi, ortalaması
-        const got = ups.map(r => ansOf(r, it)[m.id]).filter(Boolean), cnt = LTR.map(L => got.filter(x => x === L).length);
-        h += '<tr><td>' + esc(mName(it, m, k) || it.t) + '</td>' + cnt.map(c => '<td>' + (c || '') + '</td>').join('') + '<td><b>' + (got.length ? fmt(LTR.reduce((a, L, i) => a + st().scale[L] * cnt[i], 0) / got.length) : '–') + '</b></td></tr>';
+        const got = ups.map(r => ansOf(r, it)[m.id]).filter(Boolean), cnt = LTR.map(L => got.filter(x => x === L).length), name = mName(it, m, k);
+        const avg = got.length ? LTR.reduce((a, L, i) => a + scl[L] * cnt[i], 0) / got.length : null;
+        if (avg != null) low.push({ name: name && name !== it.t ? it.t + ' › ' + name : it.t, avg });
+        tb += '<tr><td>' + esc(name || it.t) + '</td>' + cnt.map(c => '<td>' + (c || '') + '</td>').join('') + '<td><b>' + (avg == null ? '–' : fmt(avg)) + '</b></td></tr>';
       });
     }
-    h += '</table></div></div>';
+    h += '<div class="step"><h2>' + (boss ? 'Çalışanların bölüm müdürü için değerlendirmesi' : 'Ekibinin bu kişi için değerlendirmesi') + ' (' + ups.length + ')</h2>' + rowsFor(ups, esc(uf.name)) +
+      '<p class="foot" style="text-align:left;margin:2px 0 10px">Bu değerlendirmeleri yalnızca bölüm müdürü görür' + (boss ? '.' : '; ' + esc(p.name) + ' kendisi göremez.') + '</p>';
+    // Geliştirilecek yön tabloyu taramadan görünsün: ortalaması en düşük üç madde
+    if (low.length > 3) h += '<div class="note"><b>En düşük puan alan yönler:</b> ' + low.sort((a, b) => a.avg - b.avg).slice(0, 3).map(x => esc(x.name) + ' <b>' + fmt(x.avg) + '</b> ' + gradeHtml(x.avg)).join(' &nbsp;·&nbsp; ') + '</div>';
+    h += '<div class="tblw"><table class="t cmp"><tr><th>Soru ve maddeleri</th>' + LTR.map(L => '<th><span class="gr ' + L + '">' + L + '</span></th>').join('') + '<th>Ort.</th></tr>' + tb + '</table></div></div>';
+    // Yazılı görüşler: herkesin yazdığı bir arada
+    const cm = notesOf('up', uf).map(([k, label]) => {
+      const xs = ups.map(r => [nm(r.by), String((r.notes || {})[k] || '').trim()]).filter(x => x[1]);
+      return xs.length ? '<div class="ecard"><span class="lbl">' + esc(label) + '</span>' + xs.map(x => '<p class="cmt"><b>' + esc(x[0]) + ':</b> ' + esc(x[1]) + '</p>').join('') + '</div>' : '';
+    }).join('');
+    if (cm) h += '<div class="step"><h2>Yazılı görüşler</h2>' + cm + '</div>';
   }
+  // Bu kişinin başkaları için doldurduğu formlar (genel bakıştaki "kime verdiği puan" sütunlarının ayrıntısı)
+  const ridx = r => cfg().roles.indexOf(roleOf(person(r.about)));
+  const gave = Object.values(S.recs).filter(r => r.year === year() && r.by === p.id && (r.type === 'down' || r.type === 'up') && person(r.about))
+    .sort((a, b) => (a.type === b.type ? 0 : a.type === 'down' ? -1 : 1) || ridx(a) - ridx(b) || String(nm(a.about)).localeCompare(String(nm(b.about)), 'tr'));
+  if (gave.length) h += '<div class="step"><h2>Bu kişinin yaptığı değerlendirmeler (' + gave.length + ')</h2>' + rowsFor(gave, r => r.type === 'up' ? esc((formFor('up', r.about) || {}).name || 'Değerlendirme') : 'Yönetici değerlendirmesi', true) + '</div>';
   return h + '</div>';
 }
 const ghRoot = () => !!(S && S.gh && S.gh.root);
 // Değerlendirme silebilir mi: bölüm müdürü (GitHub kullanımında yalnızca kurulumu yapan)
 const canDelRec = () => isAdmin() && (MODE !== 'gh' || ghRoot());
+/* ---- "Kim kimi değerlendirir" düzenine geçiş (Aralık 2026) ----
+   Hazır şablondan kurulmuş veride (görev kimlikleri mud / yon / oto / tek / mt / mi) bölümün çizelgesindeki düzen tek dokunuşla uygulanır:
+     • otomasyon sorumlusu teknisyenleri, müşteri temsilcisini ve yedek parça / mikro ihracatı değerlendirir,
+     • bu kişiler otomasyon sorumlusunu, herkes bölüm müdürünü kısa bir formla değerlendirir,
+     • yöneticiyi otomasyon sorumlusu ve ekibin tamamı değerlendirir (zaten böyleydi), bölüm müdürü öz değerlendirme yapmaz.
+   Var olan formlara ve değerlendirmelere dokunulmaz; yalnızca iki kısa form eklenir ve görev tanımları güncellenir.
+   Uygulandığında settings.scheme = 2 olur ve uyarı bir daha çıkmaz. Sonrası Yönetim › Görevler'den elle değiştirilebilir. */
+const schemeDue = () => {
+  if (!S || !canDelRec() || st().scheme >= 2) return false;
+  const R = id => cfg().roles.find(r => r.id === id);
+  return !!(R('mud') && R('mud').admin && R('yon') && R('oto'));
+};
+const schemeNote = () => schemeDue() ? '<div class="note info"><b>Yeni değerlendirme düzeni hazır.</b> “Kim kimi değerlendirir” çizelgeniz tek dokunuşla uygulanır: otomasyon sorumlusu ekibi değerlendirir; ekip otomasyon sorumlusunu, herkes bölüm müdürünü kısa bir formla değerlendirir; bölüm müdürü öz değerlendirme yapmaz. <button class="btn sm" data-a="scheme" style="margin:6px 0 0 4px">Düzeni uygula</button></div>' : '';
+function schemeApply(c) {
+  const seed = seed0(), R = id => c.roles.find(r => r.id === id), low = ['tek', 'mt', 'mi'].filter(R), uniq = a => a.filter((x, i) => a.indexOf(x) === i);
+  C.upNorm(c);                                                   // eski düzendeki "bağlı olduğu yöneticiyi değerlendirir" bilgisi kaybolmasın
+  for (const id of ['upoto', 'upmud']) if (!c.forms[id]) c.forms[id] = C.clone(seed.forms[id]);
+  if (!c.forms[c.settings.upFormId]) { if (!c.forms.up) c.forms.up = C.clone(seed.forms.up); c.settings.upFormId = 'up'; }
+  const mud = R('mud'), yon = R('yon'), oto = R('oto');
+  oto.evaluates = uniq((oto.evaluates || []).concat(low)); oto.upBy = uniq(oto.upBy.concat(low)); oto.upFormId = 'upoto';
+  yon.upBy = uniq(yon.upBy.concat(['oto'], low)); yon.upFormId = c.settings.upFormId;
+  mud.noSelf = true; mud.upBy = c.roles.filter(r => r.id !== 'mud' && !r.admin).map(r => r.id); mud.upFormId = 'upmud';
+  c.settings.scheme = 2;
+  C.normForms(c.forms);
+  return c;
+}
 function aPersonel() {
   const gh = MODE === 'gh', seen = (gh && S.gh && S.gh.seen) || {};
   // GitHub kullanımında PIN yerine kişisel bağlantı: hasPin = bağlantısı üretilmiş · seen = depoda kaydı var (kullanmaya başlamış)
@@ -862,7 +965,8 @@ function aPersonel() {
   return h;
 }
 function aGorevler() {
-  let h = '<div class="row" style="margin:6px 0 14px"><h1 style="font-size:20px">Görevler ve yetkiler</h1><span class="sp"></span><button class="btn sm" data-a="addrole">+ Görev ekle</button></div><div class="note info">Her görevin kimleri değerlendireceğini ve kimlerin öz değerlendirmesini görebileceğini buradan belirlersiniz. Öz değerlendirmeler, sahibi doldururken de görünür (imza beklenmez); imzalayıp imzalamadığı ayrıca belirtilir. Öz değerlendirmesini görebilen kişi, o çalışanı değerlendirirken her sorunun yanında çalışanın kendine verdiği harfi / puanı da görür; bölüm müdürü ayrıca diğer değerlendirenlerin (yönetici, sorumlu) verdiklerini görür.</div>';
+  let h = '<div class="row" style="margin:6px 0 14px"><h1 style="font-size:20px">Görevler ve yetkiler</h1><span class="sp"></span><button class="btn sm" data-a="addrole">+ Görev ekle</button></div><div class="note info">Her görevin kimleri değerlendireceğini ve kimlerin öz değerlendirmesini görebileceğini buradan belirlersiniz. Öz değerlendirmeler, sahibi doldururken de görünür (imza beklenmez); imzalayıp imzalamadığı ayrıca belirtilir. Öz değerlendirmesini görebilen kişi, o çalışanı değerlendirirken her sorunun yanında çalışanın kendine verdiği harfi / puanı da görür; bölüm müdürü ayrıca diğer değerlendirenlerin (yönetici, sorumlu) verdiklerini görür. <b>Değerlendireni değerlendir:</b> bir görevdeki kişiyi (yönetici, otomasyon sorumlusu, bölüm müdürü…) kimlerin kısa formla değerlendireceğini o görevin kartında seçersiniz; bu değerlendirmeleri yalnızca bölüm müdürü görür.</div>';
+  const ups = Object.values(D.forms).filter(f => f.kind === 'up');
   D.roles.forEach((r, i) => {
     const others = D.roles.filter(x => x.id !== r.id);
     const chips = (key) => others.map(x => '<label class="chk"><input type="checkbox" data-arr="roles.' + i + '.' + key + '" value="' + x.id + '"' + ((r[key] || []).includes(x.id) ? ' checked' : '') + '>' + esc(x.name) + '</label>').join('');
@@ -870,7 +974,10 @@ function aGorevler() {
       '<div><label>Bölüm</label><select data-bind="roles.' + i + '.deptId">' + D.departments.map(d => '<option value="' + d.id + '"' + (d.id === r.deptId ? ' selected' : '') + '>' + esc(d.name) + '</option>').join('') + '</select></div>' +
       '<div><label>Değerlendirme formu</label><select data-bind="roles.' + i + '.formId">' + Object.values(D.forms).filter(f => f.kind !== 'up').map(f => '<option value="' + f.id + '"' + (f.id === r.formId ? ' selected' : '') + '>' + esc(f.name) + '</option>').join('') + '</select></div></div>' +
       '<div style="margin-top:10px"><span class="lbl">Değerlendirdiği görevler</span>' + chips('evaluates') + '</div><div style="margin-top:8px"><span class="lbl">Öz değerlendirmesini görebildiği görevler</span>' + chips('seesSelf') + '</div>' +
-      '<div class="row" style="margin-top:8px"><label class="chk"><input type="checkbox" data-bind="roles.' + i + '.admin"' + (r.admin ? ' checked' : '') + '>Bölüm müdürü yetkisi (her şeyi görür, Yönetim ekranını kullanır)</label><span class="sp"></span><button class="btn ghost sm" data-a="delrole" data-i="' + i + '">Görevi sil</button></div></div>';
+      // Aşağıdan yukarı ("değerlendireni değerlendir"): bu görevdeki kişiyi kısa formla kimler değerlendirir, hangi formla
+      '<div style="margin-top:8px"><span class="lbl">Bu görevdeki kişiyi kısa formla değerlendiren görevler (değerlendireni değerlendir)</span>' + chips('upBy') + '</div>' +
+      (ups.length ? '<div class="fg" style="margin-top:6px"><div><label>Bunun için kullanılan kısa form</label><select data-bind="roles.' + i + '.upFormId">' + ups.map(f => '<option value="' + f.id + '"' + (f.id === r.upFormId ? ' selected' : '') + '>' + esc(f.name) + '</option>').join('') + '</select></div></div>' : '') +
+      '<div class="row" style="margin-top:8px"><label class="chk"><input type="checkbox" data-bind="roles.' + i + '.noSelf"' + (r.noSelf ? ' checked' : '') + '>Öz değerlendirme yapmaz</label><label class="chk"><input type="checkbox" data-bind="roles.' + i + '.admin"' + (r.admin ? ' checked' : '') + '>Bölüm müdürü yetkisi (her şeyi görür, Yönetim ekranını kullanır)</label><span class="sp"></span><button class="btn ghost sm" data-a="delrole" data-i="' + i + '">Görevi sil</button></div></div>';
   });
   return h;
 }
@@ -884,7 +991,8 @@ function aFormlar() {
   if (up) {
     const sum = f.sections.reduce((a, s) => a + (+s.weight || 0), 0);
     h += '<div class="ecard"><div class="fg"><div><label>Form adı</label><input type="text" data-bind="' + base + '.name" value="' + esc(f.name) + '"></div></div>' +
-      '<p class="foot" style="text-align:left">Bu form İK formu değildir: her sorunun puanı maddelerinin ortalamasıdır; bölümler ağırlıklarıyla (toplam <b>' + sum + '</b>) ortalanır. ' + harf + '.</p></div>';
+      '<div class="fg" style="margin-top:8px"><div><label>Formun başında gösterilen açıklama (isteğe bağlı)</label><textarea rows="2" data-bind="' + base + '.intro">' + esc(f.intro || '') + '</textarea></div></div>' +
+      '<p class="foot" style="text-align:left">Bu kısa form İK formu değildir; “değerlendireni değerlendir” adımında kullanılır (kimin için kullanılacağı Görevler sekmesinden seçilir): her sorunun puanı maddelerinin ortalamasıdır; bölümler ağırlıklarıyla (toplam <b>' + sum + '</b>) ortalanır. ' + harf + '.</p></div>';
   } else {
     // İK standardı: toplam = yetkinlik × %aY + görev tanımı × %aG + kanaat notu (üst sınır bu formda, ağırlıklar Ayarlar'da)
     const yw = f.sections.filter(s => s.kind !== 'gor').reduce((a, s) => a + s.items.reduce((b, it) => b + (+it.w || 0), 0), 0);
@@ -1285,8 +1393,8 @@ const A = {
     const r = await busyBtn(el, 'Sınanıyor…', () => adminCall('setToken', { tok })); if (!r) return;
     closeModal(); toast('Erişim anahtarı yenilendi.');
   },
-  addrole() { D.roles.push({ id: 'r' + C.rnd(3), deptId: D.departments[0].id, name: 'Yeni görev', formId: Object.keys(D.forms)[0], admin: false, evaluates: [], seesSelf: [] }); touch(); render(true); },
-  delrole(el) { const r = D.roles[+el.dataset.i]; if (D.people.some(p => p.roleId === r.id)) return toast('Bu görevde personel var; önce personeli başka göreve alın.'); D.roles.splice(+el.dataset.i, 1); D.roles.forEach(x => { x.evaluates = (x.evaluates || []).filter(i => i !== r.id); x.seesSelf = (x.seesSelf || []).filter(i => i !== r.id); }); touch(); render(true); },
+  addrole() { D.roles.push({ id: 'r' + C.rnd(3), deptId: D.departments[0].id, name: 'Yeni görev', formId: Object.keys(D.forms)[0], admin: false, evaluates: [], seesSelf: [], upBy: [], upFormId: D.settings.upFormId }); touch(); render(true); },
+  delrole(el) { const r = D.roles[+el.dataset.i]; if (D.people.some(p => p.roleId === r.id)) return toast('Bu görevde personel var; önce personeli başka göreve alın.'); D.roles.splice(+el.dataset.i, 1); D.roles.forEach(x => { for (const k of ['evaluates', 'seesSelf', 'upBy']) x[k] = (x[k] || []).filter(i => i !== r.id); }); touch(); render(true); },
   adddept() { D.departments.push({ id: 'd' + C.rnd(3), name: 'Yeni bölüm' }); touch(); render(true); },
   // Yeni maddeler rastgele kimlik alır: silinen bir maddenin eski yanıtları yeni maddeye yapışmasın.
   additem(el) {
@@ -1322,15 +1430,16 @@ const A = {
     if (!D || a[i] !== sec) return;
     a.splice(i, 1); touch(); render(true);
   },
-  dupform() { const f = C.clone(D.forms[V.fid]); f.id = 'f' + C.rnd(3); f.name += ' (kopya)'; f.kind = 'role'; if (f.kanaatMax == null) f.kanaatMax = 10; D.forms[f.id] = f; C.normForms(D.forms); V.fid = f.id; touch(); render(true); toast('Kopya oluşturuldu; adını değiştirip Görevler sekmesinden bir göreve atayın.'); },
+  // Kopya, aslının türünü korur: İK formu ya da kısa form ("değerlendireni değerlendir"; Görevler sekmesinde "kısa form" olarak seçilir).
+  dupform() { const f = C.clone(D.forms[V.fid]); f.id = 'f' + C.rnd(3); f.name += ' (kopya)'; if (f.kind !== 'up') { f.kind = 'role'; if (f.kanaatMax == null) f.kanaatMax = 10; } D.forms[f.id] = f; C.normForms(D.forms); V.fid = f.id; touch(); render(true); toast('Kopya oluşturuldu; adını değiştirip Görevler sekmesinden bir göreve atayın.'); },
   async delform() {
-    const id = V.fid; if (id === D.settings.upFormId || D.roles.some(r => r.formId === id)) return toast('Bu form kullanımda; önce Görevler sekmesinden başka form atayın.');
+    const id = V.fid; if (id === D.settings.upFormId || D.roles.some(r => r.formId === id || ((r.upBy || []).length && r.upFormId === id))) return toast('Bu form kullanımda; önce Görevler sekmesinden başka form atayın.');
     if (!(await ask('“' + D.forms[id].name + '” formu silinsin mi?', 'Evet, sil'))) return;
     if (!D || V.fid !== id || !D.forms[id]) return;
     delete D.forms[id]; V.fid = ''; touch(); render(true);
   },
   expform() { const f = D.forms[V.fid]; download(f.name.replace(/[^\wığüşöçİĞÜŞÖÇ]+/g, '_') + '_form.json', JSON.stringify(f, null, 2)); },
-  impform() { pickFile('.json,application/json', txt => { try { const f = JSON.parse(txt); if (!f.sections || !Array.isArray(f.sections)) throw 0; f.id = 'f' + C.rnd(3); f.kind = 'role'; f.name = (f.name || 'İçe aktarılan form'); f.sections.forEach(s => { if (!s.id) s.id = 's' + C.rnd(3); s.items = Array.isArray(s.items) ? s.items : []; s.items.forEach(it => { if (!it.id) it.id = 'q' + C.rnd(3); C.normItem(it); }); }); if (f.kanaatMax == null) f.kanaatMax = 10; D.forms[f.id] = f; C.normForms(D.forms); V.fid = f.id; touch(); render(true); toast('Form içe aktarıldı.'); } catch (e) { toast('Dosya geçerli bir form değil.'); } }); },
+  impform() { pickFile('.json,application/json', txt => { try { const f = JSON.parse(txt); if (!f.sections || !Array.isArray(f.sections)) throw 0; f.id = 'f' + C.rnd(3); f.kind = f.kind === 'up' ? 'up' : 'role'; f.name = (f.name || 'İçe aktarılan form'); f.sections.forEach(s => { if (!s.id) s.id = 's' + C.rnd(3); s.items = Array.isArray(s.items) ? s.items : []; s.items.forEach(it => { if (!it.id) it.id = 'q' + C.rnd(3); C.normItem(it); }); }); if (f.kanaatMax == null) f.kanaatMax = 10; D.forms[f.id] = f; C.normForms(D.forms); V.fid = f.id; touch(); render(true); toast('Form içe aktarıldı.'); } catch (e) { toast('Dosya geçerli bir form değil.'); } }); },
   logoup() { pickFile('image/*', data => { if (data.length > 400000) return toast('Logo dosyası çok büyük (en fazla ~300 KB).'); D.settings.logo = data; touch(); render(true); }, true); },
   logodel() { D.settings.logo = ''; touch(); render(true); },
   async expdb() { const r = await adminCall('export', {}); if (r) download('performans-veri-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(r.db)); },
@@ -1351,6 +1460,26 @@ const A = {
     const r = await adminCall('reopen', { personId: p.id, year: year() }); if (!r) return;
     const keep = {}; Object.keys(S.dirty).forEach(k => keep[k] = S.recs[k]); S.recs = {}; r.recs.forEach(x => S.recs[x.k] = x); Object.assign(S.recs, keep); S.signs = r.signs || {}; persist(); render(true); toast('Formlar yeniden açıldı.');
   },
+  ozview(el) { V.oz = el.dataset.v; render(true); },
+  /* "Kim kimi değerlendirir" düzenini uygula (bkz. schemeApply). Yeni formlar eklendiği için, formlarını imzalamış ve artık eksiği olan
+     kişilerin imzası aynı işlemde kaldırılır: eksik kalanı doldurup yeniden imzalarlar. */
+  async scheme(el) {
+    if (!schemeDue() || !needSaved() || !needOnline()) return;
+    const c = schemeApply(C.clone(cfg())), nm = l => l.length > 1 ? l.slice(0, -1).join(', ') + ' ve ' + l[l.length - 1] : l[0];
+    const scOf = (cf, type, by, about) => { const f = formOf(cf, type, about), r = S.recs[C.key(year(), type, by, about)]; return f && r ? C.score(f, r, cf.settings) : null; };
+    const re = c.people.filter(u => u.active && signed(u.id) && tasksFor(c, u).some(t => { const sc = scOf(c, t.type, u.id, t.p.id); return !(sc && sc.complete); }));
+    // Formu değişen kişi (bölüm müdürü) için eski formla doldurulmuş değerlendirmeler yeni kısa formla baştan doldurulur
+    const old = Object.values(S.recs).filter(r => { if (r.year !== year() || r.type !== 'up') return false; const a = formFor('up', r.about), b = formOf(c, 'up', r.about); return !!(a && b && a.id !== b.id && C.score(a, r, st()).answered); });
+    const msg = 'Yeni değerlendirme düzeni uygulanacak:\n\n• Otomasyon sorumlusu teknisyenleri, müşteri temsilcisini ve yedek parça / mikro ihracatı değerlendirir.\n• Bu kişiler otomasyon sorumlusunu kısa bir formla değerlendirir.\n• Herkes bölüm müdürünü kısa bir formla değerlendirir.\n• Bölüm müdürü öz değerlendirme yapmaz.\n\nMevcut değerlendirmeler silinmez.' +
+      (re.length ? '\n\nFormlarını imzalamış ' + re.length + ' kişinin (' + nm(re.map(u => u.name)) + ') imzası kaldırılır; yeni formları doldurup yeniden imzalamaları gerekir.' : '') +
+      (old.length ? '\n\nBölüm müdürü için eski formla yapılmış ' + old.length + ' değerlendirme yeni kısa formla yeniden doldurulur.' : '') + '\n\nUygulansın mı?';
+    if (!(await ask(msg, 'Evet, uygula'))) return;
+    if (!S || !schemeDue()) return;
+    persist();                                             // bu cihazda bekleyen değişiklikler önce yerine yazılsın
+    const r = await busyBtn(el, 'Uygulanıyor…', () => adminCall('saveConfig', { cfg: c, reopen: re.map(u => u.id), year: year() })); if (!r) return;
+    if (r.recs) { const keep = {}; Object.keys(S.dirty).forEach(k => { if (S.recs[k]) keep[k] = S.recs[k]; }); S.recs = {}; r.recs.forEach(x => S.recs[x.k] = x); Object.assign(S.recs, keep); S.signs = r.signs || {}; }
+    D = null; Ddirty = false; persist(); render(true); toast('Yeni düzen uygulandı.');
+  },
   /* Yeni sürüme geç ("yeni sürüm hazır" uyarısındaki düğme). Doldurulan formlar cihazda saklıdır; sayfa yeni sürümle yeniden açılır. */
   async update(el) {
     if (Ddirty && !(await ask('Kaydedilmemiş yönetim değişiklikleri var. Sayfa yenilenirse bunlar kaybolur. Devam edilsin mi?', 'Evet, yenile'))) return;
@@ -1364,7 +1493,7 @@ const A = {
   async delrec(el) {
     const r = S.recs[el.dataset.k]; if (!r || r.type === 'sub') return;
     const by = (person(r.by) || {}).name || '?', ab = (person(r.about) || {}).name || '?', mine = r.by === S.me.id;
-    const what = r.type === 'self' ? 'Öz değerlendirme · ' + by : r.type === 'up' ? 'Yönetici değerlendirmesi (aşağıdan yukarı) · Değerlendiren: ' + by + ' · Yönetici: ' + ab : 'Yönetici değerlendirmesi · Değerlendiren: ' + by + ' · Değerlendirilen: ' + ab;
+    const what = r.type === 'self' ? 'Öz değerlendirme · ' + by : (r.type === 'up' ? (formFor('up', r.about) || {}).name || 'Kısa form' : 'Yönetici değerlendirmesi') + ' · Değerlendiren: ' + by + ' · Değerlendirilen: ' + ab;
     const msg = 'Şu değerlendirme silinecek:\n\n' + what + '\n\nSilinen değerlendirme geri getirilemez; ' + (mine ? 'formu baştan doldurabilirsiniz.' : 'değerlendirmeyi yapan kişi formu baştan doldurabilir.') +
       (signed(r.by) ? '\n\n' + (mine ? 'Formlarınızı imzalamıştınız; imzanız' : by + ' formlarını imzalamış; imzası') + ' da kaldırılacak.' : '') + '\n\nSilinsin mi?';
     if (!(await ask(msg, 'Evet, sil'))) return;
@@ -1381,7 +1510,7 @@ const A = {
       if (r.year !== year() || r.type === 'sub') continue;
       const f = formFor(r.type, r.about), ab = person(r.about), by = person(r.by); if (!f || !ab) continue;
       const sc = C.score(f, r, st()), g = C.grade(sc.final, st());
-      rows.push([ab.name, roleOf(ab).name, TYPE[r.type], by ? by.name : '', sc.final == null ? '' : fnum(sc.final), sc.complete && g ? g.g : '', sc.complete ? 'Tamamlandı' : sc.answered + '/' + sc.total,
+      rows.push([ab.name, roleOf(ab).name, r.type === 'up' ? f.name : TYPE[r.type], by ? by.name : '', sc.final == null ? '' : fnum(sc.final), sc.complete && g ? g.g : '', sc.complete ? 'Tamamlandı' : sc.answered + '/' + sc.total,
         sc.yet == null ? '' : fnum(sc.yet), sc.gor == null ? '' : fnum(sc.gor), sc.kan == null ? '' : fnum(sc.kan)]);
     }
     download('performans-' + year() + '.csv', '\ufeff' + rows.map(r => r.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(';')).join('\r\n'), 'text/csv');

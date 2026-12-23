@@ -349,11 +349,12 @@
       const audHash = l => C.sha256(l.map(x => x.id + ':' + x.e).sort().join('|')).slice(0, 16);
 
       /* Başkasının kaydı bugünkü görev tanımlarına uyuyor mu? Sunucunun kayıt kabul ederken yaptığı denetimin karşılığı:
-         ekip değerlendirmesini ancak o görevi değerlendirme yetkisi olan, yönetici değerlendirmesini ancak o yöneticiye bağlı olan yazabilir. */
+         ekip değerlendirmesini ancak o görevi değerlendirme yetkisi olan, aşağıdan yukarı değerlendirmeyi ("değerlendireni değerlendir")
+         ancak görev tanımlarına göre o kişiyi değerlendirmesi beklenen yazabilir (core.js › upTargets). */
       function ruleOk(r) {
         if (r.type === 'self' || r.type === 'sub') return true;
         const au = person(r.by), ab = person(r.about); if (!au || !ab) return false;
-        return r.type === 'down' ? (roleOf(au).evaluates || []).includes(ab.roleId) : r.about === au.managerId;
+        return r.type === 'down' ? (roleOf(au).evaluates || []).includes(ab.roleId) : C.upTargets(st.cfg, au).some(x => x.id === ab.id);
       }
       /* Görme yetkisi (core.js › visible ile aynı kural): bölüm müdürü hepsini; diğerleri yalnızca yetkili olduğu görevlerin öz değerlendirmesini. */
       function canSee(r) {
@@ -409,17 +410,17 @@
 
       /* ---- Yerel kayıt ----
          Değişiklikler, sunucunun uyguladığı kurallarla kabul edilir (core.js › sync): yalnızca kendi adıma; ekip değerlendirmesi
-         yalnızca ekibimdeki kişiye, yönetici değerlendirmesi yalnızca bağlı olduğum yöneticiye; imzadan sonra formlar kilitli.
+         yalnızca ekibimdeki kişiye, aşağıdan yukarı değerlendirme yalnızca değerlendirmem beklenen kişiye; imzadan sonra formlar kilitli.
          Kabul edilmeyenlerin anahtarları döner. */
       function putLocal(list) {
         const rejected = [];
-        const my = person(me), team = my ? C.team(st.cfg, my) : null;
+        const my = person(me), team = my ? C.team(st.cfg, my) : null, ups = my ? C.upTargets(st.cfg, my) : null;
         const signedBefore = {};
         for (const r of Object.values(mn.recs)) if (r.type === 'sub' && r.sig) signedBefore[yKey(r.year)] = 1;
         for (const r0 of (list || [])) {
           if (!basicOk(r0, me) || gone(r0)) continue;                                   // silinen sürüm geri gelmez (sunucudaki kuralın aynısı)
           const l = mn.recs[r0.k], newer = !l || (l.at || 0) < (r0.at || 0);
-          if (team && ((r0.type === 'down' && !team.some(x => x.id === r0.about)) || (r0.type === 'up' && r0.about !== my.managerId))) { rejected.push(r0.k); continue; }
+          if (team && ((r0.type === 'down' && !team.some(x => x.id === r0.about)) || (r0.type === 'up' && !ups.some(x => x.id === r0.about)))) { rejected.push(r0.k); continue; }
           if (r0.type !== 'sub' && signedBefore[yKey(r0.year)]) { if (newer) rejected.push(r0.k); continue; }
           if (r0.type === 'sub' && l && l.sig) { if (newer) rejected.push(r0.k); continue; }
           if (!newer) continue;
@@ -703,10 +704,28 @@
         if (!mine || mine.active === false || !myRole || !myRole.admin) throw fail('arg', notAdminMsg || 'Kendi yönetici yetkinizi kaldıramazsınız.');
         for (const p of c.people) if (!ID_OK.test(String(p.id))) throw fail('arg', 'Geçersiz personel kimliği: ' + p.id);
       }
-      const saveConfig = c => op(async () => {
-        needRoot(); await refresh(); checkCfg(c);
-        setCfg(C.clone(c)); await pushCfg();
-        return { ok: 1, cfg: cfgView() };
+      /* o.reopen: ayarla birlikte imzası kaldırılacak kişiler (o.year yılı). Yeni formlar eklendiğinde, formlarını imzalamış kişiler
+         eksik kalanı doldurabilsin diye; ayar ve yönergeler tek yazmayla gider. */
+      const saveConfig = (c, o) => op(async () => {
+        needRoot();
+        const re = o && Array.isArray(o.reopen) ? o.reopen : null;
+        if (re) await syncIn([]); else await refresh();                                  // imzaların en güncel hâli bilinsin
+        checkCfg(c);
+        const was = Object.assign({}, st.reopen);
+        setCfg(C.clone(c));
+        for (const pid of (re || [])) {
+          if (pid === me) continue;
+          const s = rawRec(pid, C.key(o.year, 'sub', pid)), key = yKey(o.year) + '|' + pid;
+          if (s && s.sig && !(st.reopen[key] >= (s.signedAt || s.at || 1))) st.reopen[key] = s.signedAt || s.at || 1;
+        }
+        try { await pushCfg(); } catch (e) { st.reopen = was; throw e; }
+        if (!re) return { ok: 1, cfg: cfgView() };
+        if (re.includes(me)) {
+          const k = C.key(o.year, 'sub', me), s = mn.recs[k];
+          if (s && s.sig) { mn.recs[k] = Object.assign({}, s, { sig: '', signedAt: 0, at: now() }); mn.dirty[k] = 1; try { await syncIn([]); } catch (e) { } }
+        }
+        const v = view();
+        return { ok: 1, cfg: cfgView(), recs: v.recs, signs: v.signs };
       });
       /* İmzayı kaldır / formları yeniden aç. */
       const reopen = (pid, year) => op(async () => {
