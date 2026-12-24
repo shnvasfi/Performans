@@ -257,8 +257,23 @@ table.mx .pv{width:132px}
 table.mx td.pv{min-width:100px;white-space:nowrap}
 table.mx td.pv .gr{min-width:24px;height:24px;font-size:12.5px;margin-right:6px;vertical-align:middle}
 table.mx td.pv .scr{vertical-align:middle}
-table.mx td.pv small{display:block;margin-top:4px}
-table.mx td.pv small .pill,table.mx td.sg .pill{font-size:11.5px;padding:2px 8px}
+table.mx td.sg .pill,.ol .pill{font-size:11.5px;padding:2px 8px}
+/* Birden çok kişilik hücre: ortalama yok; her kişinin net puanı adıyla alt alta */
+table.mx tr.tall td{vertical-align:top}
+table.mx td.pv.ml{min-width:206px;white-space:normal}
+table.mx td.pv small.olh{display:block;margin:1px 0 6px;color:var(--mute);font-size:11.5px;font-weight:650;letter-spacing:.02em}
+.ol>div{display:flex;align-items:center;gap:8px;min-height:26px;border-top:1px dashed #e6e9f0}
+.ol>div:first-child{border-top:0}
+.ol .oln{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--ink2)}
+.ol .olv{display:inline-flex;align-items:center;white-space:nowrap}
+table.mx td.pv .ol .gr{min-width:22px;height:22px;font-size:12px;margin-right:5px}
+/* Kısa form dökümü: sütun başına bir değerlendiren (adı dikey), hücrede verdiği harf */
+table.t th.vh{vertical-align:bottom;padding:8px 2px;min-width:42px}
+table.t th.vh span{display:inline-block;writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap;max-height:170px;overflow:hidden;text-overflow:ellipsis;text-transform:none;letter-spacing:0;font-size:12.5px;font-weight:600;color:var(--ink2)}
+.cmp.nm td:first-child{min-width:210px}
+.cmp.nm td:not(:first-child){padding-left:4px;padding-right:4px}
+.cmp.nm td.ort{color:var(--mute);font-weight:600;border-left:2px solid var(--line)}
+.cmp.nm th.vh:last-child{border-left:2px solid var(--line)}.cmp.nm th.vh:last-child span{color:var(--mute)}
 table.mx td.na{color:var(--mute);font-size:12.5px;line-height:1.25;white-space:normal}
 table.mx td.sg{text-align:center;white-space:nowrap}
 .yb{display:inline-grid;place-items:center;width:20px;height:20px;border:1.5px solid #b9c0d3;border-radius:5px;background:#fff;color:transparent;font-size:13px;font-weight:800;line-height:1}

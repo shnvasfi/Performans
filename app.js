@@ -33,7 +33,7 @@ const GH = window.PDGh ? PDGh.device({ get: k => LS.get(k, null), set: (k, v) =>
 const GH_QUIET = 20000, GH_GAP = 300000, GH_MAX = 360000, GH_POLL = 120000;
 /* Sürüm numarası: her yayında bir artar ve sw.js'teki önbellek adıyla ("pd-v" + aynı sayı) BİRLİKTE değiştirilir. Ekranda "v12" gibi
    görünür; uygulama, yayındaki sw.js'e bakarak daha yeni bir sürüm olup olmadığını kendisi denetler (aşağıda: checkVersion). */
-const VERSION = 14;
+const VERSION = 15;
 const verTxt = () => 'v' + VERSION;
 
 /* ---------- Altyapı ---------- */
@@ -802,17 +802,17 @@ function ozData() {
   return { ppl, pairs, groups, rid };
 }
 const ozScore = x => { const r = S.recs[C.key(year(), x.type, x.by, x.about)]; return r ? C.score(formFor(x.type, x.about), r, st()) : null; };
-/* Tablodaki bir hücre: tek değerlendirme → harf ve puan (sürüyorsa yanıtlanan / toplam madde, başlanmadıysa "Bekliyor");
-   birden çok kişi (ör. yöneticinin ekibine verdikleri) → tamamlananların ortalaması ve kaç kişinin tamamlandığı. */
-function ozCell(list) {
-  const scs = list.map(ozScore), val = v => gradeHtml(v) + '<b class="scr">' + fmt(v) + '</b>';
-  if (scs.length === 1) {
-    const sc = scs[0];
-    return !sc ? '<span class="pill">Bekliyor</span>' : sc.complete ? val(sc.final) : '<span class="pill wip" title="Yanıtlanan / toplam madde">' + sc.answered + ' / ' + sc.total + '</span>';
-  }
-  const done = scs.filter(sc => sc && sc.complete), busy = scs.some(sc => sc && !sc.complete);
-  return (done.length ? val(done.reduce((a, sc) => a + sc.final, 0) / done.length) : '') +
-    '<small><span class="pill' + (done.length === scs.length ? ' done' : done.length || busy ? ' wip' : '') + '" title="Tamamlanan / değerlendirilecek kişi' + (done.length ? '; puan tamamlananların ortalamasıdır' : '') + '">' + done.length + ' / ' + scs.length + ' kişi</span></small>';
+/* Tablodaki bir hücre: tek değerlendirme → harf ve puan (sürüyorsa yanıtlanan / toplam madde, başlanmadıysa "Bekliyor").
+   Birden çok kişi (ör. yöneticinin ekibine verdikleri, ekibin bölüm müdürüne verdikleri) → ORTALAMA ALINMAZ: her kişinin net puanı
+   adıyla alt alta yazılır (got: adlar puanı verenlerdir; değilse puanı alanlar). */
+function ozCell(list, got) {
+  const one = sc => !sc ? '<span class="pill">Bekliyor</span>' : sc.complete ? gradeHtml(sc.final) + '<b class="scr">' + fmt(sc.final) + '</b>' : '<span class="pill wip" title="Yanıtlanan / toplam madde">' + sc.answered + ' / ' + sc.total + '</span>';
+  const scs = list.map(ozScore);
+  if (scs.length === 1) return one(scs[0]);
+  return '<small class="olh">' + scs.filter(sc => sc && sc.complete).length + ' / ' + scs.length + ' tamamlandı</small><div class="ol">' + list.map((x, i) => {
+    const n = (person(got ? x.by : x.about) || {}).name || '?';
+    return '<div><span class="oln" title="' + esc(n) + '">' + esc(n) + '</span><span class="olv">' + one(scs[i]) + '</span></div>';
+  }).join('') + '</div>';
 }
 function aOzet() {
   const d = ozData(), ppl = d.ppl, got = V.oz === 'got';
@@ -827,22 +827,27 @@ function aOzet() {
     (cols.length ? '<th colspan="' + cols.length * 2 + '" class="gl gs">' + (got ? 'Kimden aldığı puan' : 'Kime verdiği puan') + '</th>' : '') + '<th rowspan="3" class="gl">İmza</th></tr>' +
     '<tr>' + cols.map(g => '<th colspan="2" class="gl gt">' + g.names.map(esc).join('<i> · </i>') + '</th>').join('') + '</tr><tr>' + yn + cols.map(() => yn).join('') + '</tr>';
   // Evet → yapılacak değerlendirme var: sonucu yazılır.  Hayır → neden yapılmadığı yazılır (çizelgedeki gibi).
-  const cell = (list, why) => list.length ? '<td class="yn"><span class="yb on">✓</span></td><td class="pv">' + ozCell(list) + '</td>' : '<td class="yn"><span class="yb"></span></td><td class="pv na">' + why + '</td>';
+  let tall = false;      // satırda kişi kişi liste varsa hücreler üstten hizalanır
+  const cell = (list, why) => {
+    if (list.length > 1) tall = true;
+    return list.length ? '<td class="yn"><span class="yb on">✓</span></td><td class="pv' + (list.length > 1 ? ' ml' : '') + '">' + ozCell(list, got) + '</td>' : '<td class="yn"><span class="yb"></span></td><td class="pv na">' + why + '</td>';
+  };
   for (const r of cfg().roles) {
     const g = ppl.filter(p => p.roleId === r.id); if (!g.length) continue;
     h += '<tr class="grpr"><td colspan="' + N + '">' + esc(r.name) + '</td></tr>';
     for (const p of g) {
-      h += '<tr class="clk" data-a="person" data-id="' + p.id + '"><td><b>' + esc(p.name) + '</b><br><small style="color:var(--mute)">' + esc(p.title || '') + '</small></td>' +
-        cell(d.pairs.filter(x => x.type === 'self' && x.by === p.id), 'Değerlendirme yapmayacak') +
+      tall = false;
+      const body = cell(d.pairs.filter(x => x.type === 'self' && x.by === p.id), 'Değerlendirme yapmayacak') +
         cols.map(c => {
           const list = d.pairs.filter(x => x.type !== 'self' && (got ? x.about === p.id && c.ids.includes(d.rid(x.by)) : x.by === p.id && c.ids.includes(d.rid(x.about))));
           const peers = ppl.some(q => q.id !== p.id && c.ids.includes(q.roleId));
           return cell(list, c.ids.includes(p.roleId) ? (peers ? 'Zaten kendisi veya dengi' : 'Zaten kendisi') : got ? 'Değerlendirmeyecek' : 'Değerlendirme yapmayacak');
-        }).join('') +
+        }).join('');
+      h += '<tr class="clk' + (tall ? ' tall' : '') + '" data-a="person" data-id="' + p.id + '"><td><b>' + esc(p.name) + '</b><br><small style="color:var(--mute)">' + esc(p.title || '') + '</small></td>' + body +
         '<td class="gl sg">' + (signed(p.id) ? '<span class="pill done">' + fdate(subOf(p.id).signedAt) + '</span>' : '<span class="pill">Bekliyor</span>') + '</td></tr>';
     }
   }
-  return h + '</table></div><p class="foot" style="text-align:left"><b>Evet / Hayır:</b> ' + (got ? 'o görevdekiler bu kişiyi değerlendirecek mi' : 'kişi o değerlendirmeyi yapacak mı') + ' (Yönetim › Görevler’deki tanımlardan gelir). <b>Puan:</b> tamamlandıysa harf ve puan; sürüyorsa yanıtlanan / toplam madde; birden çok kişi söz konusuysa tamamlananların ortalaması ve kaç kişinin tamamlandığı.</p>';
+  return h + '</table></div><p class="foot" style="text-align:left"><b>Evet / Hayır:</b> ' + (got ? 'o görevdekiler bu kişiyi değerlendirecek mi' : 'kişi o değerlendirmeyi yapacak mı') + ' (Yönetim › Görevler’deki tanımlardan gelir). <b>Puan:</b> tamamlandıysa harf ve puan; sürüyorsa yanıtlanan / toplam madde. Ortalama alınmaz: birden çok kişi söz konusuysa her kişinin puanı adıyla alt alta yazılır.</p>';
 }
 function vPerson() {
   const p = person(V.id), f = formFor('self', p.id), self = recsAbout(p.id, 'self')[0], downs = recsAbout(p.id, 'down'), ups = recsAbout(p.id, 'up');
@@ -881,23 +886,29 @@ function vPerson() {
   // Aşağıdan yukarı değerlendirmeler (kısa form): yöneticiyi / otomasyon sorumlusunu ekibi, bölüm müdürünü bütün çalışanlar değerlendirir.
   const uf = C.upForm(cfg(), p);
   if (ups.length && uf) {
-    const boss = !!roleOf(p).admin, scl = st().scale, low = [];
+    const boss = !!roleOf(p).admin, scl = st().scale, low = [], pidx = id => cfg().people.findIndex(x => x.id === id);
+    ups.sort((a, b) => pidx(a.by) - pidx(b.by));                // sütunlar personel listesindeki sırayla
+    const usc = ups.map(r => C.score(uf, r, st())), N = ups.length + 2;
+    // Açık döküm: her sütun bir değerlendiren, her hücre o kişinin o maddeye verdiği harf (net); ortalama yalnızca en sonda, ek bilgi olarak.
     let tb = '';
     for (const sec of uf.sections) for (const it of sec.items) {
       const ms = mds(it);
-      if (ms.length > 1 || mName(it, ms[0], 0)) tb += '<tr class="grpr"><td colspan="7">' + esc(it.t) + '</td></tr>';
-      ms.forEach((m, k) => {      // her madde için: hangi harfi kaç kişi verdi, ortalaması
-        const got = ups.map(r => ansOf(r, it)[m.id]).filter(Boolean), cnt = LTR.map(L => got.filter(x => x === L).length), name = mName(it, m, k);
-        const avg = got.length ? LTR.reduce((a, L, i) => a + scl[L] * cnt[i], 0) / got.length : null;
+      if (ms.length > 1 || mName(it, ms[0], 0)) tb += '<tr class="grpr"><td colspan="' + N + '">' + esc(it.t) + '</td></tr>';
+      ms.forEach((m, k) => {
+        const ls = ups.map(r => ansOf(r, it)[m.id] || ''), got = ls.filter(Boolean), name = mName(it, m, k);
+        const avg = got.length ? got.reduce((a, L) => a + scl[L], 0) / got.length : null;
         if (avg != null) low.push({ name: name && name !== it.t ? it.t + ' › ' + name : it.t, avg });
-        tb += '<tr><td>' + esc(name || it.t) + '</td>' + cnt.map(c => '<td>' + (c || '') + '</td>').join('') + '<td><b>' + (avg == null ? '–' : fmt(avg)) + '</b></td></tr>';
+        tb += '<tr><td>' + esc(name || it.t) + '</td>' + ls.map(L => '<td>' + grChip(L) + '</td>').join('') + '<td class="ort">' + (avg == null ? '–' : fmt(avg)) + '</td></tr>';
       });
     }
+    const fin = usc.filter(sc => sc.complete);
+    tb += '<tr class="sumr"><td><b>Verdiği toplam puan</b></td>' + usc.map(sc => '<td>' + (sc.complete ? '<b>' + fmt(sc.final) + '</b><br>' + gradeHtml(sc.final) : '<small>' + sc.answered + ' / ' + sc.total + '</small>') + '</td>').join('') +
+      '<td class="ort">' + (fin.length ? fmt(fin.reduce((a, sc) => a + sc.final, 0) / fin.length) : '–') + '</td></tr>';
     h += '<div class="step"><h2>' + (boss ? 'Çalışanların bölüm müdürü için değerlendirmesi' : 'Ekibinin bu kişi için değerlendirmesi') + ' (' + ups.length + ')</h2>' + rowsFor(ups, esc(uf.name)) +
       '<p class="foot" style="text-align:left;margin:2px 0 10px">Bu değerlendirmeleri yalnızca bölüm müdürü görür' + (boss ? '.' : '; ' + esc(p.name) + ' kendisi göremez.') + '</p>';
     // Geliştirilecek yön tabloyu taramadan görünsün: ortalaması en düşük üç madde
     if (low.length > 3) h += '<div class="note"><b>En düşük puan alan yönler:</b> ' + low.sort((a, b) => a.avg - b.avg).slice(0, 3).map(x => esc(x.name) + ' <b>' + fmt(x.avg) + '</b> ' + gradeHtml(x.avg)).join(' &nbsp;·&nbsp; ') + '</div>';
-    h += '<div class="tblw"><table class="t cmp"><tr><th>Soru ve maddeleri</th>' + LTR.map(L => '<th><span class="gr ' + L + '">' + L + '</span></th>').join('') + '<th>Ort.</th></tr>' + tb + '</table></div></div>';
+    h += '<div class="tblw"><table class="t cmp nm"><tr><th>Kim, hangi maddeye ne verdi</th>' + ups.map(r => '<th class="vh"><span>' + esc(nm(r.by)) + '</span></th>').join('') + '<th class="vh"><span>Ortalama</span></th></tr>' + tb + '</table></div></div>';
     // Yazılı görüşler: herkesin yazdığı bir arada
     const cm = notesOf('up', uf).map(([k, label]) => {
       const xs = ups.map(r => [nm(r.by), String((r.notes || {})[k] || '').trim()]).filter(x => x[1]);

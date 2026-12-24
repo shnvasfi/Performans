@@ -690,7 +690,7 @@
      biçimde yazılmıştır. Her soru tek maddelidir (sekiz seçim). Yanıtları bölüm müdürü görür; soru kimlikleri (b1…) sabittir. */
   const FORM_UP_MUD = () => ({
     id: 'upmud', name: 'Bölüm Müdürünü Değerlendir', kind: 'up', kanaatMax: 0,
-    intro: 'Bu kısa form, bölüm müdürünün çalışanların gözünden nasıl göründüğünü anlamak içindir. Yanıtlarınızı bölüm müdürü görür; amaç eksik kalan yönü bulmaktır, bu yüzden olduğu gibi yanıtlayın.',
+    intro: 'Bu kısa form, bölüm müdürünün çalışanların gözünden nasıl göründüğünü anlamak içindir. Yanıtlarınızı bölüm müdürü adınızla birlikte görür; amaç eksik kalan yönü bulmaktır, bu yüzden çekinmeden, olduğu gibi yanıtlayın.',
     notes: [['guclu', 'Bölüm müdürünün en güçlü bulduğum yönü', '', 3], ['oneri', 'Değiştirmesini en çok istediğim şey', 'Tek bir şey yazacak olsanız ne olurdu? Mümkünse yaşadığınız bir örnekle yazın.', 4]],
     sections: [{
       id: 'upmud', title: 'Bölüm Müdürü Değerlendirmesi', weight: 100, items: [
