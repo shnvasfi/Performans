@@ -15,7 +15,7 @@ GitHub'ın sayfaları İngilizcedir; düğme adları aşağıda aynen yazılıd�
 1. **GitHub hesabı açın:** github.com › *Sign up*. Ücretsiz hesap yeterlidir.
 2. **Uygulama deposu:** sağ üstte **+ › New repository**. Ad: `performans`, görünürlük **Public**, **Add a README file** açık › *Create repository*.
 3. **Dosyaları yükleyin:** deponun sayfasında **Add file › Upload files**. Şu dosyaları sürükleyip bırakın, sonra *Commit changes*:
-   `index.html` · `app.js` · `app.css` · `core.js` · `gh.js` · `seed.js` · `sw.js` · `manifest.webmanifest` · `icon.svg` · `.nojekyll` · `README.md` · `OKU.md`
+   `index.html` · `app.js` · `app.css` · `core.js` · `maas.js` · `gh.js` · `seed.js` · `sw.js` · `manifest.webmanifest` · `icon.svg` · `.nojekyll` · `README.md` · `OKU.md`
    **`veri.json` dosyası ve `yedek` klasörü asla yüklenmez** (içlerinde gerçek personel ve değerlendirmeler vardır).
 4. **Sayfayı yayınlayın:** deponun **Settings › Pages** bölümünde *Source: Deploy from a branch*, *Branch: main* ve */ (root)* seçip **Save**. Birkaç dakika sonra adresiniz hazırdır: `https://kullanici-adiniz.github.io/performans/`
 5. **Veri deposu:** yine **+ › New repository**. Ad: `performans-veri`, görünürlük **Private**, **Add a README file** açık › *Create repository*.
@@ -44,6 +44,16 @@ GitHub'ın sayfaları İngilizcedir; düğme adları aşağıda aynen yazılıd�
 - **Logo:** firma logosu uygulamada hazır gelir. *Yönetim › Ayarlar*'dan başka bir logo yüklenebilir; "Firma logosuna dön" ile hazır logoya geri dönülür.
 - **Uygulamayı güncellemek:** değişen dosyaları uygulama deposuna yeniden yükleyin (*Add file › Upload files*, aynı adlı dosyanın üzerine yazılır). Cihazlar yeni sürümü sonraki açılışta alır.
 - **Sürüm numarası:** üst çubukta kurum adının yanında ve giriş ekranının altında yazar (ör. *v12*). Uygulama açıkken yeni bir sürüm yüklenirse ekranın üstünde "Uygulamanın yeni sürümü hazır" uyarısı çıkar; **Yenile**'ye basmak yeterlidir.
+
+## Maaş ve zam planı (yalnızca kurulumu yapan bölüm müdürü)
+
+Ana sayfadaki **Maaş ve zam planı** kartı yalnızca size görünür.
+
+- **Puanlar kendiliğinden gelir:** o yıl kişi için *sizin* yaptığınız değerlendirme tamamlandıysa puanı satıra yazılır. İsterseniz elle başka bir puan yazabilirsiniz; kutuyu boşaltınca sizin değerlendirmenize döner.
+- Her kişinin o yılki maaşını yazın, **firma zam oranını** girin. Üç görünüm vardır: *Performansa göre* (puan → katsayı tablosu, sayfanın altında değiştirilebilir), *Oranla zam*, *Yeni maaşı gir*.
+- **Kesinleştir** dediğinizde yeni maaşlar kayda geçer ve gelecek yılın başlangıç maaşı olur. Kişinin adına dokununca yıl yıl maaş geçmişi ve notunuz görünür.
+- Maaş verileri veri deposunda `m/maas.json` dosyasındadır ve **yalnızca sizin anahtarınızla** şifrelenir; diğer yöneticiler dahil hiç kimse açamaz.
+- İndirdiğiniz **CSV, PDF ve yedek dosyaları şifresizdir**; GitHub'a ya da ortak bir klasöre koymayın.
 
 ## Bilmeniz gerekenler
 
@@ -153,6 +163,7 @@ Sonuç harfi: A 90–100 Üstün · B 75–89 Beklenenin Üstünde · C 50–74 
 |---|---|
 | `index.html`, `app.js`, `app.css` | Uygulama |
 | `core.js` | Yetki kuralları, puanlama |
+| `maas.js` | Maaş ve zam planı ekranı (yalnızca kurucu müdür; içinde maaş bilgisi yoktur) |
 | `gh.js` | GitHub ile eşitleme ve şifreleme |
 | `seed.js` | İlk kurulum verisi: görevler, örnek personel, soru formları |
 | `sw.js`, `manifest.webmanifest`, `icon.svg` | Çevrimdışı çalışma / ana ekrana ekleme, uygulama simgesi |

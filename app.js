@@ -26,14 +26,14 @@ let D = null, Ddirty = false;            // yönetim ekranı taslağı
 let syncing = false, syncT = 0, persistT = 0;
 let GHS = null, SYNCERR = '', SOFT = false, STATIC = false, SEED0 = null;     // GitHub oturumu · eşitleme hatası (SOFT: kendiliğinden geçer) · sunucusuz yayın (ör. GitHub Pages)
 let lastUp = 0, lastSync = 0, nextTry = 0, dirtyAt = 0;                       // son gönderim · son eşitleme · hatadan sonra en erken yeni deneme · gönderilmemiş ilk değişiklik
-const GH = window.PDGh ? PDGh.device({ get: k => LS.get(k, null), set: (k, v) => LS.set(k, v), del: k => { try { localStorage.removeItem(k); } catch (e) { } } }) : null;
+const GH = window.PDGh ? PDGh.device({ get: k => LS.get(k, null), set: (k, v) => LS.set(k, v), del: k => { try { localStorage.removeItem(k); } catch (e) { } } }, { payMerge: window.PDMaas && PDMaas.merge }) : null;
 /* GitHub kullanımında her gönderim depoya bir kayıt düşer ve GitHub, bir hesabın saatte yapabileceği yazma sayısını sınırlar
    (herkes aynı erişim anahtarını kullanır). Bu yüzden değişiklikler cihazda hemen (şifreli) saklanır, depoya ise toplu gönderilir:
    20 sn duraklayınca, art arda en çok 5 dakikada bir, en geç 6 dakikada. Formdan çıkınca ve imzalayınca beklemeden gönderilir. */
 const GH_QUIET = 20000, GH_GAP = 300000, GH_MAX = 360000, GH_POLL = 120000;
 /* Sürüm numarası: her yayında bir artar ve sw.js'teki önbellek adıyla ("pd-v" + aynı sayı) BİRLİKTE değiştirilir. Ekranda "v12" gibi
    görünür; uygulama, yayındaki sw.js'e bakarak daha yeni bir sürüm olup olmadığını kendisi denetler (aşağıda: checkVersion). */
-const VERSION = 15;
+const VERSION = 16;
 const verTxt = () => 'v' + VERSION;
 
 /* ---------- Altyapı ---------- */
@@ -143,20 +143,21 @@ async function sync() {
       else if (formsChanged) { toast('Sorular güncellendi; form yeni sorularla açıldı.'); render(true); }
       if (res.rejected && res.rejected.length) toast('Bazı değişiklikler kabul edilmedi (form imzalanmış veya yetki değişmiş).');
       if (V.name === 'home' || (V.name === 'admin' && V.tab === 'ozet') || V.name === 'person') render(true);
+      if (PAY) PAY.refresh();
     }
   } catch (e) { /* çevrimdışı ya da geçici hata – sonra denenecek */ }
   finally {
     syncing = false; paintSync();
     if (S && S !== s0) { SYNCERR = ''; SOFT = false; nextTry = 0; setTimeout(sync, 0); }     // bu arada başka oturum açıldı: onun ilk eşitlemesi şimdi yapılır
     else if (MODE === 'gh' && S) {
-      if (Object.keys(S.dirty).length) scheduleSync();                         // eşitleme sürerken yapılan ya da gönderilemeyen değişiklikler: sıradaki tura
+      if (Object.keys(S.dirty).length || (GHS && GHS.payDirty())) scheduleSync();   // eşitleme sürerken yapılan ya da gönderilemeyen değişiklikler: sıradaki tura
       if (hard() !== hadErr && V.name === 'home') render(true);                // ana sayfadaki uyarı görünsün / kalksın
     }
   }
 }
 function paintSync() {
   const el = $('#sync'); if (!el) return;
-  const n = S ? Object.keys(S.dirty).length : 0, wait = n ? ' · ' + n + ' bekliyor' : '';
+  const n = S ? Object.keys(S.dirty).length + (GHS && GHS.payDirty() ? 1 : 0) : 0, wait = n ? ' · ' + n + ' bekliyor' : '';
   el.title = '';
   if (MODE === 'local') { el.className = 'chip'; el.innerHTML = '<i></i>Bu cihazda'; el.title = 'Veriler yalnızca bu tarayıcıda tutuluyor'; return; }
   if (MODE === 'gh' && !ONLINE) { el.className = 'chip off'; el.innerHTML = '<i></i>Çevrimdışı' + wait; el.title = 'Değişiklikler bu cihazda kayıtlı; bağlantı gelince gönderilir'; }
@@ -312,8 +313,9 @@ const ptCls = p => p >= 3.5 ? 'A' : p >= 2.5 ? 'B' : p >= 1.5 ? 'C' : p >= 0.5 ?
 /* ---------- Görünümler ---------- */
 function render(soft) {
   const y = window.scrollY;
-  const fn = { login: vLogin, home: vHome, eval: vEval, sign: vSign, print: vPrint, admin: vAdmin, person: vPerson }[V.name];
+  const fn = { login: vLogin, home: vHome, eval: vEval, sign: vSign, print: vPrint, admin: vAdmin, person: vPerson, maas: () => PAY.view() }[V.name];
   app.innerHTML = fn();
+  if (V.name === 'maas') PAY.paint();
   document.title = V.name === 'print' ? V.title : st0().appTitle + ' – ' + st0().company;
   if (V.name === 'sign') initSig();
   if (V.name === 'login' && $('#pin')) $('#pin').focus();
@@ -490,6 +492,7 @@ function vHome() {
   }
   if (lock) h += '<div class="note ok"><b>Değerlendirmeleriniz imzalandı ve gönderildi</b> (' + fdate(subOf(me.id).signedAt) + '). Formlar kilitlidir; ' + (isAdmin() ? 'değişiklik gerekiyorsa Yönetim › Genel bakış’ta kendi adınıza dokunup imzanızı kaldırabilirsiniz.' : 'değişiklik gerekiyorsa bölüm müdürünüze başvurun.') + '</div>';
   h += schemeNote();
+  if (PAY && PAY.can()) h += '<div class="pcard"><button class="main" data-a="maas"><span class="av dark">₺</span><span class="pinfo"><b>Maaş ve zam planı</b><small>Yalnız siz görürsünüz</small></span><span class="pill">Aç ›</span></button></div>';
   let n = 1;
   const down = sts.filter(x => x.type === 'down');
   if (down.length) {
@@ -1548,17 +1551,24 @@ async function doLogin(pid, pin) {
 /* Bekleyen değişiklikleri sakla ve gönder. GitHub kullanımında az önce gönderim yapıldıysa (force değilse) sıradaki toplu gönderime bırakılır. */
 function flush(force) {
   if (!S) return; persist();
-  if (!Object.keys(S.dirty).length) return;
+  if (!Object.keys(S.dirty).length && !(GHS && GHS.payDirty())) return;
   if (MODE === 'gh' && !force && (Date.now() - lastUp < 45000 || Date.now() < nextTry)) return scheduleSync();
   clearTimeout(syncT); sync();
 }
+
+/* ---------- Maaş ve zam planı (yalnızca kurucu müdür; maas.js) ---------- */
+const PAY = window.PDMaas ? PDMaas.ui({
+  esc, $, C, LS, env: () => ({ MODE, S, GHS, V }), st, cfg, year, person, roleOf, formFor, topbar, go, render, ask, toast, modal, closeModal, download, pickFile, verTxt,
+  grade: v => gradeHtml(v), changed: () => { scheduleSync(); paintSync(); },
+}) : null;
+if (PAY) Object.assign(A, PAY.actions);
 
 /* ---------- Olaylar ---------- */
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-a]'); if (!el || el.disabled) return;
   const fn = A[el.dataset.a]; if (fn) { e.preventDefault(); fn(el, e); }
 });
-document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset && e.target.dataset.enter) A[e.target.dataset.enter](); });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset && e.target.dataset.enter) A[e.target.dataset.enter](); else if (e.key === 'Enter' && e.target.dataset && e.target.dataset.pay != null) e.target.blur(); });
 document.addEventListener('input', e => {
   const t = e.target;
   if (t.dataset.note != null && V.name === 'eval') { const c = evalCtx(); if (c.ro) return; c.rec.notes[t.dataset.note] = t.value; putRec(c.rec); }
@@ -1568,7 +1578,8 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   const t = e.target;
-  if (t.dataset.radio && V.name === 'eval') { const c = evalCtx(); if (c.ro) return; c.rec.notes[t.dataset.radio] = t.value; putRec(c.rec); }
+  if (t.dataset.pay != null) { if (PAY && V.name === 'maas') PAY.change(t); }
+  else if (t.dataset.radio && V.name === 'eval') { const c = evalCtx(); if (c.ro) return; c.rec.notes[t.dataset.radio] = t.value; putRec(c.rec); }
   else if (t.dataset.kan != null) { const c = evalCtx(); if (c.ro) return; c.rec.kanaat = +t.value; putRec(c.rec); $('#kanv').textContent = fmt(+t.value); paintEval(); }
   else if (t.dataset.formsel != null) { V.fid = t.value; render(); }
   else if (t.dataset.ek != null && V.name === 'print') { V.ek = t.checked; render(true); }
@@ -1603,7 +1614,7 @@ document.addEventListener('visibilitychange', () => {
 setInterval(() => {
   if (!document.hidden) checkVersion();
   if (!S || syncing) return;
-  const quiet = V.name === 'home' || (V.name === 'admin' && V.tab === 'ozet' && !Ddirty);        // yeni kayıtların görünmesinin işe yaradığı ekranlar
+  const quiet = V.name === 'home' || V.name === 'maas' || (V.name === 'admin' && V.tab === 'ozet' && !Ddirty);        // yeni kayıtların görünmesinin işe yaradığı ekranlar
   if (MODE === 'server') { if (Object.keys(S.dirty).length || quiet) sync(); }
   else if (MODE === 'gh' && quiet && !document.hidden && Date.now() >= nextTry && Date.now() - lastSync >= GH_POLL) sync();
 }, 30000);

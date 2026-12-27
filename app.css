@@ -413,3 +413,65 @@ details.it .body{padding:4px 12px 12px}
   .hello h1{font-size:19px}
   .pcard .side{padding:0 11px}
 }
+
+/* Maaş ve zam planı (yalnızca kurucu müdür) */
+.payhead{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px}
+.payhead h1{font-size:22px;font-variant-numeric:tabular-nums}
+.paykpi{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;background:linear-gradient(110deg,#16213a,#22335c);border-radius:var(--r);padding:20px;color:#fff}
+.paykpi small{display:block;color:#b9c0d3;font-size:12.5px}
+.paykpi b{display:block;font-size:clamp(18px,2.2vw,26px);margin:4px 0;font-variant-numeric:tabular-nums}
+.paycard{display:block;background:var(--card);border-radius:var(--r);box-shadow:var(--sh);padding:16px;margin:14px 0}
+.paycard h3{font-size:16px;margin-bottom:8px}
+.paycard summary{cursor:pointer;font-weight:650}
+.payctl{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end}
+.payctl label{font-size:12px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
+.payctl input[type=text],.payctl select{display:block;width:180px;margin-top:4px;font-size:15px;font-weight:600;color:var(--ink);text-transform:none}
+.payctl label.chk{font-size:14px;font-weight:600;color:var(--ink);text-transform:none;letter-spacing:0;margin:0 0 9px}
+.payctl label.chk[hidden]{display:none}
+.paybud{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-top:14px}
+.paybud div{background:#f3f5f9;border-radius:10px;padding:10px 12px}
+.paybud small{display:block;color:var(--ink2);font-size:12.5px}
+.paybud b{font-size:19px;font-variant-numeric:tabular-nums}
+.paybud div.ok{background:var(--okbg);color:#0f5132}.paybud div.over{background:#fdecef;color:var(--brand)}
+.paymeter{height:8px;background:#e6e9f0;border-radius:9px;overflow:hidden;margin-top:12px}
+.paymeter i{display:block;height:100%;width:0;background:var(--ok)}
+.paynote{color:var(--ink2);font-size:13.5px;margin:8px 0}
+.payt td{white-space:nowrap}
+.payt input[type=text]{width:112px;padding:6px 8px;text-align:right;font-variant-numeric:tabular-nums}
+.payt input:disabled{background:#f7f8fa;border-color:transparent;color:var(--ink2);opacity:1}
+.payt td.pn{position:sticky;left:0;z-index:1;background:#fff;white-space:normal;min-width:150px}
+.payt .pn .link{padding:0;font-weight:650;font-size:14.5px;color:var(--ink);text-align:left;text-decoration:none}
+.payt td small{display:block;color:var(--mute);font-size:12px;margin-top:3px}
+.payt td small .link{padding:0;font-size:12px;color:#2452a6;font-weight:650}
+.payt .psc>div{display:flex;align-items:center;gap:6px}
+.payt .psc input[type=text]{width:68px}
+.payt .psc input.man{border-color:#c26a00;background:var(--warnbg)}
+.payt .num,.payh .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.payfin{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:14px 0;color:var(--ink2);font-size:13.5px}
+#payBands input[type=text]{width:100px;text-align:right}
+#payCmp tr.on td{background:var(--okbg)}
+@media (max-width:700px){.paykpi{grid-template-columns:1fr 1fr;padding:14px;gap:12px}.payhead .sp{flex-basis:100%}}
+/* Telefonda tablo yerine kişi başına bir kart: başlıklar hücrelerin üstüne yazılır */
+@media screen and (max-width:640px){
+  .payt,.payt tbody,.payt tr,.payt td{display:block}
+  .payt thead{display:none}
+  .payt tr[data-pid]{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;padding:12px;border-bottom:1px solid var(--line)}
+  .payt tr[data-pid] td{padding:0;border:0;white-space:normal;text-align:left;min-width:0}
+  .payt tr[data-pid] td::before{content:attr(data-l);display:block;font-size:11px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.04em;margin-bottom:3px}
+  .payt tr[data-pid] td.pn{grid-column:1/-1;position:static}
+  .payt tr[data-pid] td.pn::before{content:none}
+  .payt tr[data-pid] input[type=text]{width:100%;text-align:left}
+  .payt tr[data-pid] .psc input[type=text]{width:72px}
+}
+@page pay{size:A4 landscape;margin:9mm}
+@media print{
+  .pay{page:pay;max-width:none;padding:0}
+  body:has(.pay) .top,.pay .btn,.pay .seg,.pay details,.pay .payfin,.pay .foot,.pay .payctl,.pay .paymeter,.pay td small .link{display:none!important}
+  .paykpi{background:none;color:#000;border:1px solid #999;grid-template-columns:repeat(4,1fr);padding:10px}
+  .paykpi small{color:#333}
+  .pay .tblw,.pay .paycard{overflow:visible;box-shadow:none}
+  .payt{font-size:9.5pt}
+  .payt td.pn{position:static}
+  .payt input[type=text],.payt input:disabled,.payt .psc input.man{border:0;background:none;width:78px;padding:0}
+  .payt .psc input[type=text]{width:40px}
+}

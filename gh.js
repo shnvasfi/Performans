@@ -7,6 +7,7 @@
                              a = öz değerlendirme + imza zamanı → kişi, bölüm müdürü ve öz değerlendirmeyi görme yetkisi olan görevler açar
                              b = diğer kayıtlar (ekip ve yönetici değerlendirmeleri, imza) → yalnızca kişi ve bölüm müdürü açar
      h/<kişi>.json         Kurucunun o kişiye devrettiği kayıtlar (veri dosyası yüklendiğinde ya da bağlantı yenilendiğinde).
+     m/maas.json           Kurucunun maaş planı: yalnızca kurucunun anahtarına şifrelenir; başka hiç kimse açamaz.
 
    Güven modeli
      - Depoya erişim anahtarı (token) bütün ekipte aynıdır; kimin neyi okuyabileceğini şifreleme belirler. Kurallar sunucudaki
@@ -33,6 +34,9 @@
   const LOCAL_API = { test: s => LOCAL_PAGE && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(String(s || '')) };
   const EC = { name: 'ECDH', namedCurve: 'P-256' }, DS = { name: 'ECDSA', namedCurve: 'P-256' }, SIG = { name: 'ECDSA', hash: 'SHA-256' };
   const PBK_IT = 250000, ZIV = new Uint8Array(12);
+  const PAY_PATH = 'm/maas.json';
+  /* Anahtar sırasından bağımsız metin: iki veri aynı mı? */
+  const canon = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.keys(x).sort().reduce((o, n) => { o[n] = x[n]; return o; }, {}) : x);
   const ID_OK = /^[A-Za-z0-9_-]{1,40}$/, PIN_OK = /^\d{4,8}$/;
   const FILE_RE = /^u\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+)\.json$/, HAND_RE = /^h\/([A-Za-z0-9_-]+)\.json$/;
   const TYPES = ['self', 'down', 'up', 'sub'];
@@ -267,7 +271,7 @@
     }
     function forget(id) {
       storage.set('pd_gh_accts', accts().filter(x => x.id !== id));
-      for (const k of ['pd_ghk_', 'pd_ghs_', 'pd_ghm_', 'pd_ghf_', 'pd_gh_logo_']) storage.del(k + id);
+      for (const k of ['pd_ghk_', 'pd_ghs_', 'pd_ghm_', 'pd_ghp_', 'pd_ghf_', 'pd_gh_logo_']) storage.del(k + id);
     }
 
     /* Kişisel bağlantı: adresin # sonrasındaki bölümü. Bu bölüm tarayıcıdan dışarı gönderilmez. */
@@ -295,6 +299,7 @@
       const me = acct.pid, conn = mkConn({ o: acct.o, r: acct.r, br: acct.br, api: acct.api, t: sec.t }), cl = client(conn, fetchFn, gap);
       let st = emptyBig(), mn = emptyMine(), keys = null, lkey = null, pk = pk0 || null, pkSalt = null, pkIt = pbk;
       let chain = Promise.resolve(), nBig = 0, nMine = 0, putN = 0;
+      let pay = { d: null, dirty: 0, sha: '', seq: 0 }, payN = 0, nPay = 0;      // maaş planı (yalnızca kurucu)
       const lock = fn => { const p = chain.then(() => fn(), () => fn()); chain = p.then(() => { }, () => { }); return p; };
 
       async function init(fresh, salt, it) {
@@ -304,6 +309,7 @@
         if (fresh) return;
         try { const b = storage.get('pd_ghs_' + acct.id); if (b) st = Object.assign(emptyBig(), await decJson(lkey, b)); } catch (e) { st = emptyBig(); }
         try { const m = storage.get('pd_ghm_' + acct.id); if (m) mn = Object.assign(emptyMine(), await decJson(lkey, m)); } catch (e) { mn = emptyMine(); }
+        try { const p = storage.get('pd_ghp_' + acct.id); if (p) pay = Object.assign(pay, await decJson(lkey, p)); } catch (e) { }
         if (applyDel()) await saveMine();
       }
       /* Cihazdaki kopyalar şifreli saklanır: sırlar PIN'le, veriler kişinin gizli tohumundan türeyen anahtarla. */
@@ -313,7 +319,8 @@
       }
       async function saveBig() { const n = ++nBig, b = await encJson(lkey, st); if (n === nBig) storage.set('pd_ghs_' + acct.id, b); }
       async function saveMine() { const n = ++nMine, b = await encJson(lkey, mn); if (n === nMine) storage.set('pd_ghm_' + acct.id, b); }
-      const saveAll = () => Promise.all([saveBig(), saveMine()]);
+      async function savePay() { const n = ++nPay, b = await encJson(lkey, pay); if (n === nPay) storage.set('pd_ghp_' + acct.id, b); }
+      const saveAll = () => Promise.all([saveBig(), saveMine(), pay.d ? savePay() : null]);
 
       const person = id => st.cfg ? st.cfg.people.find(p => p.id === id) : undefined;
       const roleOf = p => (st.cfg && st.cfg.roles.find(r => r.id === (p && p.roleId))) || { evaluates: [], seesSelf: [], admin: false };
@@ -629,6 +636,44 @@
         return n;
       }
 
+      /* ---- Maaş planı (yalnızca kurucu) ----
+         m/maas.json yalnızca kurucunun açık anahtarına şifrelenir ve onun imzasını taşır: diğer yöneticiler dahil hiç kimse açamaz.
+         Cihazlar arasında birleştirme maas.js › merge ile (satır bazında en yeni olan kalır). true: çakışma, yeniden dene. */
+      async function syncPay() {
+        if (!opt.payMerge || !amRoot()) return false;
+        const sha = st.tree[PAY_PATH];
+        if (sha && sha !== pay.sha) {
+          const text = await cl.get(PAY_PATH);
+          if (text != null) {
+            let remote = null, seq = 0;
+            try {
+              const f = JSON.parse(text); if (f.p !== me || !(await verify(PAY_PATH, me, f.b, f.s, keys.ps))) throw 0;
+              const body = JSON.parse(f.b); if (pay.seq && body.seq < pay.seq) throw 0;          // eski sürüm geri konmuş
+              remote = await open(body.e, me, keys.e, PAY_PATH + '|e'); seq = body.seq;
+            } catch (e) { remote = null; }
+            if (remote) {
+              const merged = opt.payMerge(remote, pay.d), was = canon(pay.d);
+              pay.dirty = canon(merged) === canon(opt.payMerge(remote, null)) ? 0 : 1;
+              pay.d = merged; pay.seq = seq;
+              if (canon(merged) !== was) payN++;
+            } else if (pay.d) pay.dirty = 1;                                                     // bozulmuş: elimdeki yeniden yüklenir
+            pay.sha = sha;
+          }
+        } else if (!sha && pay.sha && pay.d) pay.dirty = 1;                                      // depodan silinmiş
+        if (!pay.dirty || !pay.d) return false;
+        const sent = payN, body = { seq: Math.max(now(), pay.seq + 1), at: now(), e: await seal(pay.d, [{ id: me, e: keys.pe }], PAY_PATH + '|e') };
+        const r = await cl.put(PAY_PATH, await signFile(PAY_PATH, me, body, keys.s), sha);
+        if (r.conflict) return true;
+        st.tree[PAY_PATH] = r.sha; st.etag = ''; pay.sha = r.sha; pay.seq = body.seq;
+        if (payN === sent) pay.dirty = 0;
+        return false;
+      }
+      function payPut(data) {
+        if (!opt.payMerge || !amRoot()) return;
+        pay.d = opt.payMerge(pay.d, data); pay.dirty = 1; payN++;
+        savePay().catch(() => { });
+      }
+
       /* ---- Eşitleme ---- */
       async function syncIn(changes) {
         const rejected = putLocal(changes);
@@ -680,6 +725,7 @@
               mn.up[y] = { sha: r.sha, seq: f.body.seq, a: f.body.a.aud, b: f.body.b.aud };
               for (const k of Object.keys(f.sent)) if (mn.recs[k] && mn.recs[k].at === f.sent[k]) delete mn.dirty[k];
             }
+            if (!conflict && await syncPay()) conflict = true;                                  // maaş planı (yalnızca kurucu)
             if (!conflict) break;
             if (attempt >= 4) throw fail('busy');
             st.etag = ''; await sleep(gap ? 250 + Math.random() * 700 * (attempt + 1) : 0);
@@ -851,6 +897,7 @@
       return {
         acct, view, put, sync, saveConfig, reopen, delRec, link, links, myLink, exportDb, importDb, changePin, setToken,
         dirty: () => Object.keys(mn.dirty), ready: () => !!st.cfg && !!person(me),
+        payPut, payGet: () => amRoot() && pay.d ? C.clone(pay.d) : null, payDirty: () => !!pay.dirty && amRoot(), payVer: () => payN,
         _init: init, _saveSecrets: saveSecrets, _bootstrap: bootstrap, _inited: () => !!st.cfgSeq,
       };
     }
