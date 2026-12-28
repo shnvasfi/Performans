@@ -15,17 +15,18 @@
   const BANDS = [[92.61, 120], [88.76, 115], [84.9, 110], [77.18, 100], [69.46, 90], [65.6, 85], [61.74, 80]];
   const TABS = [['perf', 'Performansa göre'], ['oran', 'Oranla zam'], ['yeni', 'Yeni maaşı gir']];
   const HINT = {
-    perf: 'Zam, verdiğiniz performans puanından kendiliğinden hesaplanır (aşağıdaki “Puan → zam tablosu”).',
+    perf: 'Zam, verdiğiniz performans puanından kendiliğinden hesaplanır (yukarıdaki “Zam oranları” tablosu).',
     oran: 'Her kişiye vermek istediğiniz zam yüzdesini yazın; boş bırakılan firma oranını alır.',
     yeni: 'Her kişi için hedeflediğiniz yeni maaşı yazın; zam yüzdesi kendiliğinden çıkar.',
   };
   const round = n => Math.round(n * 100 + 1e-7) / 100;
   const isNum = v => typeof v === 'number' && isFinite(v);
-  /* "45.000,50" · "45000,5" · "%20" → sayı; anlaşılmıyorsa NaN */
-  function parseNum(v) {
+  /* "45.000,50" · "45000,5" · "%20" → sayı; anlaşılmıyorsa NaN. dec: en çok kaç ondalık */
+  function parseNum(v, dec = 2) {
     v = String(v).trim().replace(/[₺%\s]/g, '');
     if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(v)) v = v.split('.').join('');
-    return /^\d+([.,]\d{1,2})?$/.test(v) ? Number(v.replace(',', '.')) : NaN;
+    const m = /^\d+(?:[.,](\d+))?$/.exec(v);
+    return m && (m[1] || '').length <= dec ? Number(v.replace(',', '.')) : NaN;
   }
   function norm(d) {
     const out = { v: 1, bands: null, bandsAt: 0, years: {} };
@@ -46,7 +47,12 @@
     }
     return out;
   }
-  const bandsOf = d => d.bands && d.bands.length ? d.bands.slice().sort((a, b) => b[0] - a[0]) : BANDS;
+  /* Zam tablosu ekranda yazıldığı sırayla durur; hesap için puana göre sıralanır. */
+  const tableOf = d => d.bands && d.bands.length ? d.bands : BANDS;
+  const bandsOf = d => tableOf(d).slice().sort((a, b) => b[0] - a[0]);
+  /* Katsayısı 100 olan satır tabandır (firma oranı). Taban puanı değişince diğer sınırlar katsayılarıyla hesaplanır. */
+  const baseIx = T => T.findIndex(b => Math.abs(b[1] - 100) < 1e-9);
+  const rebase = (T, score) => T.map(b => [round(score * b[1] / 100), b[1]]);
   function factor(bands, score) {
     if (score == null) return null;
     for (const b of bands) if (score >= b[0] - 1e-9) return b[1];
@@ -143,6 +149,7 @@
         '<label class="chk"><input type="checkbox" data-pay="all"> Firma oranını herkese uygula</label>' +
         '<label class="chk" id="payFitL"><input type="checkbox" data-pay="fit"> Performans dağılımını bütçeye sığdır</label></div>' +
         '<div class="paybud" id="payBud"></div><div class="paymeter"><i id="payBar"></i></div><p class="paynote" id="payNote"></p></div>';
+      h += '<details class="paycard" open><summary>Zam oranları tablosu</summary><div id="payBands"></div><p class="paynote">Siyah satır firma zam oranıdır. Siyah satırda oranı ya da puanı değiştirirseniz diğer satırlar aynı oranda kendiliğinden hesaplanır; her satır ayrıca da değiştirilebilir. En düşük puanın altındakine zam hesaplanmaz (“inceleme”).</p></details>';
       h += '<div class="seg">' + TABS.map(([k, n]) => '<button class="' + (k === t ? 'on' : '') + '" data-a="paytab" data-k="' + k + '">' + n + '</button>').join('') + '</div><p class="paynote">' + HINT[t] + '</p>';
       h += '<div class="tblw"><table class="t payt"><thead><tr><th>Personel</th><th>Puanım</th><th>' + esc(y) + ' maaşı (₺)</th><th>Zam (%)</th><th>Zam (₺)</th><th>' + y1 + ' maaşı (₺)</th><th>Firma oranına göre</th></tr></thead><tbody>';
       let role = null;
@@ -156,27 +163,32 @@
       }
       if (!ppl.length) h += '<tr><td colspan="7">Henüz personel yok. Yönetim › Personel’den ekleyin.</td></tr>';
       h += '</tbody></table></div><div class="payfin" id="payFin"></div>';
-      h += '<details class="paycard"><summary>Puan → zam tablosu</summary><p class="paynote">Zam oranı = firma oranı × katsayı. Puan alt sınırı dahildir; en düşük sınırın altındaki puana zam hesaplanmaz (“inceleme”).</p><div id="payBands"></div></details>';
       h += '<div class="paycard"><h3>Senaryoların karşılaştırması</h3><div class="tblw"><table class="t" id="payCmp"></table></div></div>';
       h += '<p class="foot">Maaşların hepsini aynı türde (net ya da brüt) girin. Yıllık fark 12 eşit ay varsayar; vergi ve işveren maliyeti hesaplanmaz.<br>' +
         (env().MODE === 'gh' ? 'Bu veriler yalnızca sizin anahtarınızla şifrelenir; başka hiç kimse açamaz.' : 'Deneme kullanımı: veriler yalnızca bu tarayıcıda durur.') + ' İndirdiğiniz CSV, PDF ve yedek dosyaları şifresizdir.</p>';
       return h + '</div>';
     }
 
+    const set = (el, v) => { if (el && el !== document.activeElement) el.value = v; };
+    const nf2 = n => (+n).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const bandText = (k, b, t) => k === 'bz' ? nf2(t * b[1] / 100) + '%' : nf2(b[0]);
+
+    /* “ZAM ORANLARI” tablosu: solda zam oranı, sağda o oran için gereken en düşük puan */
     function paintBands(R) {
       const box = $('#payBands'); if (!box) return;
-      if (box.childElementCount && box.querySelectorAll('tbody tr').length === R.bands.length && box.contains(document.activeElement)) {
-        box.querySelectorAll('.pr').forEach((td, i) => { td.textContent = pc(round(R.cfg.t * R.bands[i][1] / 100)); }); return;
-      }
-      box.innerHTML = '<div class="tblw"><table class="t"><thead><tr><th>Puan (en az)</th><th>Katsayı (%)</th><th>Zam oranı</th></tr></thead><tbody>' +
-        R.bands.map((b, i) => '<tr><td>' + inp('bmin', 'Puan alt sınırı', ' data-i="' + i + '" value="' + nf(b[0]) + '"') + '</td><td>' + inp('bm', 'Katsayı', ' data-i="' + i + '" value="' + nf(b[1]) + '"') + '</td><td class="pr">' + pc(round(R.cfg.t * b[1] / 100)) + '</td></tr>').join('') +
-        '</tbody></table></div><button class="link" data-a="paybandreset">İlk tabloya dön</button>';
+      const T = tableOf(P), base = baseIx(T);
+      if (box.querySelectorAll('tbody tr').length !== T.length)
+        box.innerHTML = '<table class="zamt"><thead><tr><th colspan="2">ZAM ORANLARI</th></tr><tr class="sub"><th>Zam oranı</th><th>Puan (en az)</th></tr></thead><tbody>' +
+          T.map((b, i) => '<tr><td>' + inp('bz', 'Zam oranı, ' + (i + 1) + '. satır', ' data-i="' + i + '"') + '</td><td>' + inp('bmin', 'Puan alt sınırı, ' + (i + 1) + '. satır', ' data-i="' + i + '"') + '</td></tr>').join('') + '</tbody></table>';
+      box.querySelectorAll('tbody tr').forEach((tr, i) => {
+        tr.classList.toggle('base', i === base);
+        tr.querySelectorAll('input').forEach(el => set(el, bandText(el.dataset.pay, T[i], R.cfg.t)));
+      });
     }
 
     function paint() {
       if (env().V.name !== 'maas' || !$('#payKpi')) return;
       const y = yr(), t = tab(), y1 = +y + 1, { m, R } = compute(y, t), c = R.cfg, all = !!c.all[t], cur = y === String(X.year());
-      const set = (el, v) => { if (el && el !== document.activeElement) el.value = v; };
       set($('[data-pay="t"]'), nf(c.t)); $('[data-pay="m"]').value = c.m ? '1' : '0';
       $('[data-pay="all"]').checked = all; $('[data-pay="fit"]').checked = !!c.fit; $('#payFitL').hidden = t !== 'perf' || all;
       let missing = 0;
@@ -205,7 +217,7 @@
       const bar = $('#payBar'); bar.style.width = (!T.k ? 0 : c.t ? Math.min(100, Math.max(0, 100 * v / c.t)) : 0) + '%'; bar.style.background = over ? 'var(--brand)' : 'var(--ok)';
       $('#payNote').textContent = !T.k ? 'Hesap için tablodaki ' + y + ' maaşlarını yazın.'
         : (missing ? missing + ' kişinin puanı yok ya da en düşük sınırın altında; toplamlarda maaşı değişmeden duruyor. ' : '') +
-        (c.fit && t === 'perf' && !all ? 'Bütçeye sığdırma açık: 100 katsayının karşılığı ' + pc(round(R.rate)) + '.' : '') +
+        (c.fit && t === 'perf' && !all ? 'Bütçeye sığdırma açık: siyah satırın oranı ' + pc(round(R.rate)) + ' olarak uygulanıyor, diğerleri de aynı oranda.' : '') +
         (c.m ? ' Hedef, kişi başı ortalama zamdır: şu an ' + pc(T.avg) + '.' : '');
       const fin = P.years[y] && P.years[y].final;
       let changed = false;
@@ -227,10 +239,19 @@
         if (k === 't') { const v = parseNum(el.value); if (!(v >= 0 && v <= 1000)) return bad('0 ile 1000 arasında bir oran yazın.'); c.t = v; }
         else if (k === 'm') c.m = +el.value; else if (k === 'fit') c.fit = el.checked; else c.all[tab()] = el.checked;
         c.at = now; yearOf(y).cfg = c;
-      } else if (k === 'bmin' || k === 'bm') {
-        const v = parseNum(el.value), bands = bandsOf(P).map(b => b.slice()), i = +el.dataset.i;
-        if (!(v >= 0 && v <= (k === 'bmin' ? 100 : 1000))) return bad('Geçerli bir sayı yazın.');
-        bands[i][k === 'bmin' ? 0 : 1] = v; P.bands = bands; P.bandsAt = now;
+      } else if (k === 'bz' || k === 'bmin') {
+        let T = tableOf(P).map(b => b.slice());
+        const i = +el.dataset.i, base = i === baseIx(T), c = Object.assign({}, cfgOf(P, y)), v = parseNum(el.value, k === 'bmin' ? 4 : 2);
+        if (k === 'bz') {
+          if (!(v > 0 && v <= 1000) || !(base || c.t)) return bad('Geçerli bir oran yazın. Örnek: 17,50');
+          if (base) { c.all = Object.assign({}, c.all); c.t = v; c.at = now; yearOf(y).cfg = c; }
+          else { T[i][1] = v * 100 / c.t; P.bands = T; P.bandsAt = now; }
+        } else {
+          if (!(v >= 0 && v <= 100)) return bad('Puan 0 ile 100 arasında olmalı. Örnek: 60,50');
+          if (base) T = rebase(T, v); else T[i][0] = round(v);
+          P.bands = T; P.bandsAt = now;
+        }
+        el.value = bandText(k, T[i], cfgOf(P, y).t);
       } else {
         const id = el.closest('tr').dataset.pid, Y = yearOf(y), r = Object.assign({}, Y.rows[id]);
         const v = el.value.trim() === '' ? null : parseNum(el.value);
@@ -310,7 +331,6 @@
         Y.rows[id] = Object.assign({}, Y.rows[id], { note: $('#paynotetxt').value.trim(), at: Date.now() });
         save(); X.closeModal(); X.toast('Not kaydedildi.');
       },
-      paybandreset() { P.bands = null; P.bandsAt = Date.now(); save(); $('#payBands').innerHTML = ''; paint(); },
       paycsv() { exportCsv(); },
       payprint() { window.print(); },
       paybackup() { X.download('maas-yedek-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify({ app: 'pd-maas', v: 1, data: P })); },
@@ -327,5 +347,5 @@
     return { can, view, paint, change, refresh, actions };
   }
 
-  return { BANDS, TABS, parseNum, norm, merge, factor, cfgOf, calc, ui };
+  return { BANDS, TABS, parseNum, norm, merge, factor, cfgOf, calc, baseIx, rebase, ui };
 });

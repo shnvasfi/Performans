@@ -475,6 +475,16 @@ details.it .body{padding:4px 12px 12px}
 .paymeter{height:8px;background:#e6e9f0;border-radius:9px;overflow:hidden;margin-top:12px}
 .paymeter i{display:block;height:100%;width:0;background:var(--ok)}
 .paynote{color:var(--ink2);font-size:13.5px;margin:8px 0}
+.zamt{width:100%;max-width:340px;margin:10px auto 0;border-collapse:collapse;text-align:center}
+.zamt th{background:#111;color:#fff;padding:7px;font-size:14px;letter-spacing:.06em}
+.zamt .sub th{padding:0 7px 6px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#c9cdd6}
+.zamt td{width:50%;padding:2px 10px;background:#ffee00}
+.zamt input[type=text]{width:120px;max-width:100%;padding:3px 6px;text-align:center;background:transparent;border-color:transparent;color:#c00000;font-weight:650;font-variant-numeric:tabular-nums}
+.zamt input[type=text]:hover{border-color:#a08600}
+.zamt input[type=text]:focus{background:#fff;border-color:#111}
+.zamt tr.base td{background:#111}
+.zamt tr.base input[type=text]{color:#fff}
+.zamt tr.base input[type=text]:focus{color:#c00000}
 .payt td{white-space:nowrap}
 .payt input[type=text]{width:112px;padding:6px 8px;text-align:right;font-variant-numeric:tabular-nums}
 .payt input:disabled{background:#f7f8fa;border-color:transparent;color:var(--ink2);opacity:1}

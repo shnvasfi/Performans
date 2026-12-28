@@ -50,7 +50,7 @@ GitHub'ın sayfaları İngilizcedir; düğme adları aşağıda aynen yazılıd�
 Ana sayfadaki **Maaş ve zam planı** kartı yalnızca size görünür.
 
 - **Puanlar kendiliğinden gelir:** o yıl kişi için *sizin* yaptığınız değerlendirme tamamlandıysa puanı satıra yazılır. İsterseniz elle başka bir puan yazabilirsiniz; kutuyu boşaltınca sizin değerlendirmenize döner.
-- Her kişinin o yılki maaşını yazın, **firma zam oranını** girin. Üç görünüm vardır: *Performansa göre* (puan → katsayı tablosu, sayfanın altında değiştirilebilir), *Oranla zam*, *Yeni maaşı gir*.
+- Her kişinin o yılki maaşını yazın, **firma zam oranını** girin. Üç görünüm vardır: *Performansa göre* (**Zam oranları** tablosu: hangi puana yüzde kaç zam; ekrandan değiştirilir, siyah satır değişince diğerleri kendiliğinden hesaplanır), *Oranla zam*, *Yeni maaşı gir*.
 - **Kesinleştir** dediğinizde yeni maaşlar kayda geçer ve gelecek yılın başlangıç maaşı olur. Kişinin adına dokununca yıl yıl maaş geçmişi ve notunuz görünür.
 - Maaş verileri veri deposunda `m/maas.json` dosyasındadır ve **yalnızca sizin anahtarınızla** şifrelenir; diğer yöneticiler dahil hiç kimse açamaz.
 - İndirdiğiniz **CSV, PDF ve yedek dosyaları şifresizdir**; GitHub'a ya da ortak bir klasöre koymayın.
