@@ -33,7 +33,7 @@ const GH = window.PDGh ? PDGh.device({ get: k => LS.get(k, null), set: (k, v) =>
 const GH_QUIET = 20000, GH_GAP = 300000, GH_MAX = 360000, GH_POLL = 120000;
 /* Sürüm numarası: her yayında bir artar ve sw.js'teki önbellek adıyla ("pd-v" + aynı sayı) BİRLİKTE değiştirilir. Ekranda "v12" gibi
    görünür; uygulama, yayındaki sw.js'e bakarak daha yeni bir sürüm olup olmadığını kendisi denetler (aşağıda: checkVersion). */
-const VERSION = 22;
+const VERSION = 23;
 const verTxt = () => 'v' + VERSION;
 
 /* ---------- Altyapı ---------- */
@@ -50,6 +50,7 @@ async function ghApi(op, p) {
     else if (op === 'saveConfig') r = await GHS.saveConfig(p.cfg, Array.isArray(p.reopen) ? { reopen: p.reopen, year: p.year } : null);
     else if (op === 'reopen') r = await GHS.reopen(p.personId, p.year);
     else if (op === 'delRec') r = await GHS.delRec(p.k);
+    else if (op === 'share') return await GHS.share(p.personId, p.year, p.on);        // cihaza yazılır; depoya sıradaki eşitlemede gider
     else if (op === 'export') return { ok: 1, db: GHS.exportDb() };
     else if (op === 'changePin') return await GHS.changePin(p.oldPin, p.pin);
     else if (op === 'import') r = await GHS.importDb(p.db);
@@ -137,8 +138,10 @@ async function sync() {
       // Ekranda açık olan değerlendirme bu arada silindiyse (bölüm müdürü) ya da görme yetkisi kalktıysa ekran eski yanıtlarla kalmasın
       const openBy = V.name === 'eval' ? (V.by || S.me.id) : '', openK = openBy ? C.key(year(), V.type, openBy, V.about) : '';
       const lost = !!openK && !!S.recs[openK] && !next[openK];
-      S.recs = next; S.cfg = res.cfg; S.me = res.me; S.signs = res.signs || {}; persist();
-      if (lost && openBy !== S.me.id) { toast('Bu değerlendirme silinmiş ya da artık görüntülenemiyor.'); const f = V.from; go(f && f.name !== 'login' ? f : { name: 'home' }); }
+      const unshared = !!openK && !S.recs[openK] && (S.shared || []).some(z => z.rec.k === openK) && !(res.shared || []).some(z => z.rec.k === openK);
+      S.recs = next; S.cfg = res.cfg; S.me = res.me; S.signs = res.signs || {}; S.shares = res.shares || {}; S.shared = res.shared || []; persist();
+      if (unshared) { toast('Bu değerlendirmenin paylaşımı kaldırıldı.'); go({ name: 'home' }); }
+      else if (lost && openBy !== S.me.id) { toast('Bu değerlendirme silinmiş ya da artık görüntülenemiyor.'); const f = V.from; go(f && f.name !== 'login' ? f : { name: 'home' }); }
       else if (lost) { toast('Bu değerlendirme bölüm müdürü tarafından silindi; form boş açıldı.'); render(true); }
       else if (formsChanged) { toast('Sorular güncellendi; form yeni sorularla açıldı.'); render(true); }
       if (res.rejected && res.rejected.length) toast('Bazı değişiklikler kabul edilmedi (form imzalanmış veya yetki değişmiş).');
@@ -237,7 +240,8 @@ const formFor = (type, aboutId) => formOf(cfg(), type, aboutId);
 function getRec(type, about, by) {
   by = by || S.me.id;
   const k = C.key(year(), type, by, about);
-  return S.recs[k] || { k, year: year(), type, by, about, ans: {}, notes: {}, kanaat: null, at: 0 };
+  // S.shared: bölüm müdürünün benimle paylaştığı değerlendirme (salt okunur; diğer kayıtlarıma karışmaz)
+  return S.recs[k] || ((S.shared || []).find(z => z.rec.k === k) || {}).rec || { k, year: year(), type, by, about, ans: {}, notes: {}, kanaat: null, at: 0 };
 }
 /* at her değişiklikte mutlaka büyür: başka cihazın saati ileride olsa bile buradaki yeni cevap "eski" sayılıp atılmasın. */
 function putRec(rec) { rec.at = Math.max(Date.now(), (rec.at || 0) + 1); S.recs[rec.k] = rec; S.dirty[rec.k] = 1; persistSoon(); scheduleSync(); paintSync(); }
@@ -286,6 +290,19 @@ function stat(type, about, by) {
   return { rec, form, sc, state: sc.complete ? 'done' : (sc.answered || rec.at ? 'wip' : 'new') };
 }
 const gradeHtml = v => { const g = C.grade(v, st()); return g ? '<span class="gr ' + g.g + '">' + g.g + '</span>' : ''; };
+/* Sunum yaparken diğer değerlendirenlerin puanları gizlenebilir. Anahtar: 'self' (Öz) ya da değerlendirenin görev kimliği.
+   Seçim bu cihazda saklanır ve o puanları gösteren bütün ekranlarda geçerlidir. */
+const hiddenKeys = () => LS.get('pd_gizli_' + S.me.id, []);
+const shown = k => !hiddenKeys().includes(k);
+const evKey = (self, byId) => self ? 'self' : (person(byId) || {}).roleId;
+const evLabel = (self, byId) => self ? 'Öz' : shortRole(roleOf(person(byId))).replace(/^Bölüm Müdürü$/, 'Müdür');
+const showBox = (k, label) => '<label class="shw"><input type="checkbox" data-show="' + esc(k) + '"' + (shown(k) ? ' checked' : '') + '>' + label + '</label>';
+/* "Göster: ☑ Öz ☑ Sorumlu …" satırı. keys: [[anahtar, ad]] (yinelenenler bir kez; sıra ana sayfadaki sütun sırası) */
+const showBar = keys => {
+  const rank = k => k === 'self' ? -1 : ((cfg().roles.find(r => r.id === k) || {}).evaluates || []).length;
+  const m = new Map(keys.filter(x => x[0]));
+  return m.size ? '<div class="showbar"><b>Göster:</b>' + [...m].sort((a, b) => rank(a[0]) - rank(b[0])).map(([k, l]) => showBox(k, esc(l))).join('') + '</div>' : '';
+};
 /* Firma logosu (vektör). Yönetim › Ayarlar'dan başka bir logo yüklenmediği sürece her yerde bu kullanılır:
    açılış sayfası, üst şerit, PDF çıktıları. (Aynı çizim icon.svg içinde uygulama simgesi olarak da durur.) */
 const LOGO_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="266" height="143" viewBox="12 10 133 71.5"><path fill="#DB0032" d="M13.62 19.51H22.35L71.09 59.2Q78.45 65.19 85.81 59.2L134.55 19.51H143.28L88.05 69.87Q87.05 70.8 87.65 72C88.05 73.3 91.45 74.3 98.05 76.9Q98.4 77 98.45 77.4L98.6 79.75H58.3L58.45 77.4Q58.5 77 58.85 76.9C65.45 74.3 68.85 73.3 69.25 72Q69.85 70.8 68.85 69.87Z"/><path fill="#002E6D" d="M44.7 34.25H112.2L84.93 56.6Q78.45 61.91 71.97 56.6Z"/><path fill="#DB0032" fill-rule="evenodd" d="M38.1 19.3H42.4L44.5 23.4L46.6 19.3H50.9L46.5 26.9V31.5H42.5V26.9ZM53.1 19.3H57V31.5H53.1ZM60.3 19.3H64.2V28.8H69.7V31.5H60.3ZM71 19.3H76.3L78 26.8L79.7 19.3H85V31.5H81.45V25.1L79.9 31.5H76.1L74.55 25.1V31.5H71ZM91.6 19.3H95.9L100.3 31.5H96.1L95.6 29.7H91.9L91.3 31.5H87.1ZM93.75 22.8L92.3 27.3H95.2ZM102.5 19.3H113V22L107.3 28.8H113.2V31.5H102.3V28.8L108 22H102.5Z"/><circle cx="116.95" cy="15.3" r="2.7" fill="none" stroke="#DB0032" stroke-width=".9"/><path d="M115.95 17V13.65H117.1Q118.05 13.65 118.05 14.5Q118.05 15.35 117.1 15.35H115.95M117.05 15.35L118.2 17" fill="none" stroke="#DB0032" stroke-width=".62"/></svg>';
@@ -474,9 +491,20 @@ function vHome() {
       : s.sc.answered ? '<span class="pill wip" title="Yanıtlanan / toplam madde">' + s.sc.answered + ' / ' + s.sc.total + '</span>' : '';
     const open = (type, about, by, inner, title, cls) => '<button class="tmc' + (cls || '') + '" data-a="open" data-type="' + type + '" data-id="' + about + '"' + (by ? ' data-by="' + by + '"' : '') + ' title="' + esc(title) + '">' + inner + '</button>';
     const none = txt => '<span class="tmc na">' + txt + '</span>';
+    const keyOf = c => c.self ? 'self' : c.role.id, sh = canDelRec();      // sh: paylaşım yalnızca bölüm müdüründe
+    const shareCell = x => {
+      const s = (S.shares || {})[year() + '|' + x.p.id], on = !!(s && s.on);
+      if (!on && !(s && s.pend) && x.state !== 'done') return '<span class="tms"></span>';
+      const [cls, ico, txt, tip] = s && s.pend ? ['pend', '…', on ? 'Gönderilecek' : 'Kaldırılacak', 'İnternet olunca kendiliğinden gönderilir']
+        : !on ? ['', '↗', 'Paylaş', x.p.name + ' de sizin değerlendirmenizi görsün']
+          : x.rec.at > s.recAt ? ['chg', '↻', 'Güncelle', 'Paylaştıktan sonra değiştirdiniz']
+            : ['on', '✓', 'Paylaşıldı', x.p.name + ' görebiliyor. Geri almak için dokunun.'];
+      return '<button class="tms ' + cls + '" data-a="share" data-id="' + x.p.id + '" title="' + esc(tip) + '"><i>' + ico + '</i><span>' + txt + '</span></button>';
+    };
     const cell = (x, c) => {
       const p = x.p;
       if (c.mine) return open('down', p.id, '', val(x) || '<span class="pill">Başla</span>', p.name + ' – değerlendirmem', ' my');
+      if (!shown(keyOf(c))) return '<span class="tmc off"></span>';
       if (c.self) {
         if (!seesSelfOf(p)) return none('–');
         const v = val(stat('self', p.id, p.id));
@@ -490,16 +518,18 @@ function vHome() {
       const one = o => open('down', p.id, o.u.id, o.v + (raters.length > 1 ? '<small>' + esc(initials(o.u.name)) + '</small>' : ''), o.u.name + ' (' + c.role.name + ')');
       return got.length === 1 ? one(got[0]) : '<span class="tmc multi">' + got.map(one).join('') + '</span>';
     };
-    let h = '<div class="tm" style="--n:' + cols.length + '"><div class="tmr tmh"><span class="tmn">Personel</span>' +
-      cols.map(c => '<span class="tmc' + (c.mine ? ' my' : '') + '"><em>' + esc(upper(c.label)) + '</em><em>' + esc(upper(c.label).slice(0, 3)) + '</em></span>').join('') + '<span class="tmp"></span></div>';
+    const lab = c => '<em>' + esc(upper(c.label)) + '</em><em>' + esc(upper(c.label).slice(0, 3)) + '</em>';
+    let h = '<div class="tm' + (sh ? ' sh' : '') + '" style="--n:' + cols.length + '"><div class="tmr tmh"><span class="tmn">Personel</span>' +
+      cols.map(c => c.mine ? '<span class="tmc my">' + lab(c) + '</span>' : '<span class="tmc' + (shown(keyOf(c)) ? '' : ' off') + '">' + showBox(keyOf(c), lab(c)) + '</span>').join('') +
+      '<span class="tmp"></span>' + (sh ? '<span class="tms"><em>PAYLAŞ</em><em>↗</em></span>' : '') + '</div>';
     for (const r of cfg().roles) {
       const g = down.filter(x => x.p.roleId === r.id); if (!g.length) continue;
       h += '<div class="tmg">' + esc(r.name) + '</div>';
       for (const x of g) h += '<div class="tmr"><button class="tmn" data-a="open" data-type="down" data-id="' + x.p.id + '"><span class="av">' + esc(initials(x.p.name)) + '</span><span class="pinfo"><b>' + esc(x.p.name) + '</b><small>' + esc(x.p.title || r.name) + '</small></span></button>' +
         cols.map(c => cell(x, c)).join('') +
-        (x.state !== 'new' ? '<button class="tmp" data-a="pdf" data-type="down" data-id="' + x.p.id + '">PDF</button>' : '<span class="tmp"></span>') + '</div>';
+        (x.state !== 'new' ? '<button class="tmp" data-a="pdf" data-type="down" data-id="' + x.p.id + '">PDF</button>' : '<span class="tmp"></span>') + (sh ? shareCell(x) : '') + '</div>';
     }
-    return h + '</div>' + (cols.length > 1 ? '<p class="foot" style="text-align:left;margin-top:4px">Mavi sütun sizin değerlendirmeniz. Bir puana dokununca o form açılır.</p>' : '');
+    return h + '</div>' + (cols.length > 1 ? '<p class="foot" style="text-align:left;margin-top:4px">Mavi sütun sizin değerlendirmeniz. Bir puana dokununca o form açılır. Başlıktaki tiki kaldırırsanız o puanlar gizlenir.' + (sh ? ' “Paylaş” dediğiniz kişi, sizin onun için yaptığınız değerlendirmeyi görebilir.' : '') + '</p>' : '');
   };
   const card = x => {
     let right = x.state === 'done' ? (x.type === 'up' ? '<span class="pill done">Tamamlandı</span>' : '<span class="scr">' + fmt(x.sc.final) + '</span> ' + gradeHtml(x.sc.final))
@@ -521,6 +551,12 @@ function vHome() {
   }
   if (lock) h += '<div class="note ok"><b>Değerlendirmeleriniz imzalandı ve gönderildi</b> (' + fdate(subOf(me.id).signedAt) + '). Formlar kilitlidir; ' + (isAdmin() ? 'değişiklik gerekiyorsa Yönetim › Genel bakış’ta kendi adınıza dokunup imzanızı kaldırabilirsiniz.' : 'değişiklik gerekiyorsa bölüm müdürünüze başvurun.') + '</div>';
   h += schemeNote();
+  // Bölüm müdürünün benimle paylaştığı değerlendirme (salt okunur)
+  for (const z of (S.shared || [])) {
+    const r = z.rec, f = formFor('down', me.id); if (!f || r.year !== year() || r.about !== me.id) continue;
+    const sc = C.score(f, r, st()), at = 'data-type="down" data-id="' + me.id + '" data-by="' + r.by + '"';
+    h += '<div class="pcard shared"><button class="main" data-a="open" ' + at + '><span class="av dark">★</span><span class="pinfo"><b>Bölüm müdürünüzün değerlendirmesi</b><small>Sizinle ' + fdate(z.at) + ' tarihinde paylaşıldı</small></span><span class="row" style="gap:6px"><span class="scr">' + fmt(sc.final) + '</span> ' + gradeHtml(sc.final) + '</span></button><button class="side" data-a="pdf" ' + at + '>PDF</button></div>';
+  }
   if (PAY && PAY.can()) h += '<div class="pcard"><button class="main" data-a="maas"><span class="av dark">₺</span><span class="pinfo"><b>Maaş ve zam planı</b><small>Yalnız siz görürsünüz</small></span><span class="pill">Aç ›</span></button></div>';
   let n = 1;
   const down = sts.filter(x => x.type === 'down');
@@ -545,9 +581,9 @@ function vHome() {
 function evalCtx() {
   const by = V.by || S.me.id, about = person(V.about), x = stat(V.type, V.about, by);
   const ro = by !== S.me.id || signed(S.me.id);
-  // Aynı kişi hakkında görebildiğim diğer değerlendirmeler; soruların yanında küçük etiketlerle gösterilir.
-  const refs = x.form && V.type !== 'up' ? refsFor(V.about, x.rec.k) : [];
-  return Object.assign(x, { by, about, ro, refs });
+  // Aynı kişi hakkında görebildiğim diğer değerlendirmeler; soruların yanında küçük etiketlerle gösterilir (gizlenenler hariç).
+  const all = x.form && V.type !== 'up' ? refsFor(V.about, x.rec.k) : [], refs = all.filter(rf => rf.mine || shown(evKey(rf.self, rf.by.id)));
+  return Object.assign(x, { by, about, ro, refs, allRefs: all });
 }
 /* Soru başlığının yanındaki küçük etiket: o kişinin bu soruya verdiği harf (yetkinlik) veya puan (görev tanımı). */
 function refChip(rf, it, gor) {
@@ -571,7 +607,7 @@ function columnsFor(c) {
   const out = [col(person(c.by) || S.me, V.type === 'self', c.rec, true)];
   if (V.type === 'up') out[0].label = 'Seçim';
   else {
-    for (const rf of c.refs) out.push(col(rf.by, rf.self, rf.rec, false));
+    for (const rf of c.allRefs) out.push(col(rf.by, rf.self, rf.rec, false));
     if (isAdmin()) {
       const has = (self, id) => out.some(x => x.self === self && (self || x.by.id === id));
       if (!has(true) && !roleOf(c.about).noSelf) out.push(col(c.about, true, null, false));
@@ -600,13 +636,15 @@ function vEval() {
     // A düzeyi bilerek neredeyse ulaşılmaz yazılmıştır (A'ları çok olan kişi terfi adayıdır)
     '<div class="note atop"><b>A' + (hasGor ? ' ve görevlerdeki 4 puan' : '') + ' neredeyse ulaşılmaz bir düzeydir:</b> kusursuz, yıl boyunca tek bir istisnası olmayan ve başkalarına örnek gösterilen kişi içindir. Tek bir istisna bile varsa ' + (hasGor ? 'B’yi (3 puanı)' : 'B’yi') + ' seçin; ' + (V.type === 'up' ? 'çok iyi olanın' : 'çok iyi bir çalışanın') + ' karşılığı B’dir.</div>';
   h += '<div class="lgd">' + LTR.map(L => '<span>' + grChip(L) + esc(lv[L]) + (hr ? '<small>' + fnum(st().scale[L]) + '</small>' : '') + '</span>').join('') + '</div>';
+  const allCols = columnsFor(c), mineCol = col => col.now || (!col.self && col.by.id === S.me.id);
+  if (c.about.id !== S.me.id) h += showBar(allCols.filter(col => !mineCol(col)).map(col => [evKey(col.self, col.by.id), evLabel(col.self, col.by.id)]));
   if (c.refs.length) {
     h += '<div class="note ok refsum"><b>Karşılaştırma:</b> ' + c.refs.map(rf => '<span class="rsi"><span class="rf ' + rf.cls + '"><i>' + esc(rf.label) + '</i></span>' + esc(rf.self ? 'kendine verdiği puan' : rf.mine ? 'sizin değerlendirmeniz' : rf.by.name) + ': ' +
       (rf.sc.complete ? '<b>' + fmt(rf.sc.final) + '</b>' + gradeHtml(rf.sc.final) + (rf.self && !signedAt(V.about) ? '<small>(henüz imzalamadı, değiştirebilir)</small>' : '')
         : '<small>sürüyor, ' + rf.sc.answered + ' / ' + rf.sc.total + ' madde' + (rf.sc.final == null ? '' : ' · şimdilik ' + fmt(rf.sc.final)) + '</small>') + '</span>').join('') +
       '<div class="rsh">Her ifadenin sağındaki sütunlarda kimin neyi seçtiği görünür; mavi sütun ' + (c.ro ? 'açık olan formdur' : 'sizin seçiminizdir') + '.</div></div>';
   }
-  const cols = columnsFor(c);
+  const cols = allCols.filter(col => mineCol(col) || shown(evKey(col.self, col.by.id)));
   let qn = 0, ri = 0, gi = 0;
   for (const sec of f.sections) {
     const gor = isGor(f, sec);
@@ -879,6 +917,7 @@ const ozScore = x => { const r = S.recs[C.key(year(), x.type, x.by, x.about)]; r
 /* Tablodaki bir hücre: tek değerlendirme → harf ve puan (sürüyorsa yanıtlanan / toplam madde, başlanmadıysa "Bekliyor").
    Birden çok kişi (ör. yöneticinin ekibine verdikleri, ekibin bölüm müdürüne verdikleri) → ORTALAMA ALINMAZ: her kişinin net puanı
    adıyla alt alta yazılır (got: adlar puanı verenlerdir; değilse puanı alanlar). */
+const recShown = r => r.type === 'up' || r.by === S.me.id && r.type !== 'self' || shown(evKey(r.type === 'self', r.by));      // gizlenen değerlendirenin puanı mı?
 function ozCell(list, got) {
   const one = sc => !sc ? '<span class="pill">Bekliyor</span>' : sc.complete ? gradeHtml(sc.final) + '<b class="scr">' + fmt(sc.final) + '</b>' : '<span class="pill wip" title="Yanıtlanan / toplam madde">' + sc.answered + ' / ' + sc.total + '</span>';
   const scs = list.map(ozScore);
@@ -894,6 +933,7 @@ function aOzet() {
   const cols = d.groups.filter(g => d.pairs.some(x => x.type !== 'self' && g.ids.includes(d.rid(got ? x.by : x.about))));
   let h = '<div class="row" style="margin:6px 0 14px"><div><h1 style="font-size:20px">' + year() + ' değerlendirme durumu</h1><p style="color:var(--mute);font-size:14px">' + nDone + ' / ' + d.pairs.length + ' değerlendirme tamamlandı · ' + nSigned + ' / ' + ppl.length + ' kişi formlarını imzalayıp gönderdi</p></div><span class="sp"></span><button class="btn ghost sm" data-a="csv">Excel\'e aktar (CSV)</button></div>';
   h += schemeNote();
+  h += showBar(d.pairs.filter(x => x.type !== 'up' && (x.type === 'self' || x.by !== S.me.id)).map(x => [evKey(x.type === 'self', x.by), evLabel(x.type === 'self', x.by)]));
   h += '<div class="row" style="margin-bottom:10px"><div class="seg"><button class="' + (got ? '' : 'on') + '" data-a="ozview" data-v="gave">Kim, kime puan verdi</button><button class="' + (got ? 'on' : '') + '" data-a="ozview" data-v="got">Kim, kimden puan aldı</button></div></div>';
   h += '<div class="note info" style="margin-bottom:12px">Ayrıntıyı görmek, imzayı kaldırmak' + (canDelRec() ? ' ya da bir <b>değerlendirmeyi silmek</b>' : '') + ' için kişinin satırına dokunun.</div>';
   const yn = '<th class="yn">Evet/<wbr>Hayır</th><th class="pv">Puan</th>', N = 4 + cols.length * 2;
@@ -904,7 +944,8 @@ function aOzet() {
   let tall = false;      // satırda kişi kişi liste varsa hücreler üstten hizalanır
   const cell = (list, why) => {
     if (list.length > 1) tall = true;
-    return list.length ? '<td class="yn"><span class="yb on">✓</span></td><td class="pv' + (list.length > 1 ? ' ml' : '') + '">' + ozCell(list, got) + '</td>' : '<td class="yn"><span class="yb"></span></td><td class="pv na">' + why + '</td>';
+    const vis = list.filter(recShown);
+    return list.length ? '<td class="yn"><span class="yb on">✓</span></td><td class="pv' + (vis.length > 1 ? ' ml' : '') + '">' + (vis.length ? ozCell(vis, got) : '') + '</td>' : '<td class="yn"><span class="yb"></span></td><td class="pv na">' + why + '</td>';
   };
   for (const r of cfg().roles) {
     const g = ppl.filter(p => p.roleId === r.id); if (!g.length) continue;
@@ -931,10 +972,12 @@ function vPerson() {
   // Sil: deneme amaçlı ya da yanlış kişi adına doldurulmuş değerlendirmeler için (GitHub kullanımında yalnızca kurulumu yapan bölüm müdürü)
   const canDel = canDelRec();
   // gave: kişinin yaptığı değerlendirmeler listesi (kimi değerlendirdiği yazılır); değilse hakkındaki değerlendirmeler (kimin yaptığı yazılır)
-  const rowsFor = (list, label, gave) => list.map(r => '<div class="pcard"><button class="main" data-a="open" data-type="' + r.type + '" data-id="' + r.about + '" data-by="' + r.by + '"><span class="av">' + esc(initials(nm(gave ? r.about : r.by))) + '</span><span class="pinfo"><b>' + (typeof label === 'function' ? label(r) : label) + '</b><small>' + (gave ? 'Değerlendirilen: ' + esc(nm(r.about)) : 'Değerlendiren: ' + esc(nm(r.by))) + ' · ' + fdate(r.at) + '</small></span>' + evBadge(r).replace(/<small>.*?<\/small> /, '') + '</button><button class="side" data-a="pdf" data-type="' + r.type + '" data-id="' + r.about + '" data-by="' + r.by + '">PDF</button>' +
+  const rowsFor = (list, label, gave) => list.map(r => '<div class="pcard"><button class="main" data-a="open" data-type="' + r.type + '" data-id="' + r.about + '" data-by="' + r.by + '"><span class="av">' + esc(initials(nm(gave ? r.about : r.by))) + '</span><span class="pinfo"><b>' + (typeof label === 'function' ? label(r) : label) + '</b><small>' + (gave ? 'Değerlendirilen: ' + esc(nm(r.about)) : 'Değerlendiren: ' + esc(nm(r.by))) + ' · ' + fdate(r.at) + '</small></span>' + (recShown(r) ? evBadge(r).replace(/<small>.*?<\/small> /, '') : '') + '</button><button class="side" data-a="pdf" data-type="' + r.type + '" data-id="' + r.about + '" data-by="' + r.by + '">PDF</button>' +
     (canDel ? '<button class="side del" data-a="delrec" data-k="' + esc(r.k) + '" title="Bu değerlendirmeyi sil">Sil</button>' : '') + '</div>').join('');
+  const allCols = (self ? [self] : []).concat(downs), cols = allCols.filter(recShown);
+  h += showBar(allCols.concat(Object.values(S.recs).filter(r => r.year === year() && r.by === p.id && r.type === 'down')).filter(r => r.type === 'self' || r.by !== S.me.id)
+    .map(r => [evKey(r.type === 'self', r.by), evLabel(r.type === 'self', r.by)]));
   h += '<div class="step"><h2>Bu kişi hakkındaki değerlendirmeler</h2>' + (rowsFor(self ? [self] : [], 'Öz değerlendirme') + rowsFor(downs, 'Yönetici değerlendirmesi') || '<div class="note info">Henüz değerlendirme yok.</div>') + '</div>';
-  const cols = (self ? [self] : []).concat(downs);
   if (f && cols.length) {
     // Soru bazında karşılaştırma: yetkinlikte sorunun harfi (maddeler farklı harf aldıysa yanında madde harfleri), görev tanımında 0–4 puan.
     const scs = cols.map(r => C.score(f, r, st())), hr = f.kind !== 'up';
@@ -1183,7 +1226,7 @@ let LINKS = null;                                   // "Eksik bağlantıları ü
 function ghEnter(ses, msg) {
   GHS = ses; MODE = 'gh'; LS.set('pd_mode', 'gh'); SYNCERR = ''; SOFT = false; nextTry = 0; lastUp = 0; dirtyAt = 0;
   const v = ses.view();
-  S = { me: v.me, token: 'gh', cfg: v.cfg, recs: {}, dirty: {}, signs: v.signs || {}, gh: v.gh };
+  S = { me: v.me, token: 'gh', cfg: v.cfg, recs: {}, dirty: {}, signs: v.signs || {}, shares: v.shares || {}, shared: v.shared || [], gh: v.gh };
   v.recs.forEach(r => S.recs[r.k] = r);
   ses.dirty().forEach(k => { if (S.recs[k]) S.dirty[k] = 1; });
   lastSync = v.gh.syncAt && Date.now() - v.gh.syncAt < 5000 ? Date.now() : 0;        // kurulum / ilk giriş az önce eşitlediyse yeniden eşitleme
@@ -1334,6 +1377,25 @@ const A = {
   topersonel() { D = null; go({ name: 'admin', tab: 'personel' }); },
   open(el) { go({ name: 'eval', type: el.dataset.type, about: el.dataset.id, by: el.dataset.by || '', from: V }); },
   pdf(el) { go({ name: 'print', type: el.dataset.type, about: el.dataset.id, by: el.dataset.by || '', from: V }); },
+  /* Bölüm müdürü: kendi değerlendirmesini değerlendirilen kişiye açar (o anki hâliyle), değiştiyse günceller ya da geri alır. */
+  async share(el) {
+    const pid = el.dataset.id, p = person(pid), x = stat('down', pid), s = (S.shares || {})[year() + '|' + pid];
+    const on = !s || !s.on || (!s.pend && x.rec.at > s.recAt);
+    if (on && MODE === 'gh' && !p.hasPin) return toast(p.name + ' için henüz kişisel bağlantı üretilmemiş (Yönetim › Personel).');
+    const msg = !on ? p.name + ' artık bu değerlendirmeyi göremeyecek (daha önce gördüğü ya da indirdiği kendisinde kalır).\n\nPaylaşım geri alınsın mı?'
+      : s && s.on ? 'Paylaştıktan sonra değerlendirmenizi değiştirdiniz.\n\n' + p.name + ' yeni hâlini görsün mü?'
+        : p.name + ', sizin onun için yaptığınız değerlendirmenin tamamını görebilecek: puanlar, seçtiğiniz ifadeler, yazdığınız görüşler, uygun aksiyon ve potansiyel işaretleri.' + (!signedAt(pid) && !roleOf(p).noSelf ? '\n\nDikkat: henüz imzalamadı; puanlarınızı gördükten sonra kendi cevaplarını değiştirebilir.' : '') + '\n\nPaylaşılsın mı?';
+    if (!(await ask(msg, on ? 'Evet, paylaş' : 'Evet, geri al'))) return;
+    if (!S) return;
+    persist();                                   // son cevaplar da paylaşılan kopyaya girsin
+    try {
+      const r = await api('share', { token: S.token, personId: pid, year: year(), on });
+      if (r.err) return toast(r.err);
+      S.shares = r.shares || {};
+    } catch (e) { return toast('Sunucuya ulaşılamadı.'); }
+    if (V.name === 'home') render(true);
+    scheduleSync(0);
+  },
   doprint() { window.print(); },
   back() { flush(); const f = V.from; go(f && f.name !== 'login' ? f : { name: 'home' }); },
   async home() { if (V.name === 'admin' && !(await leaveAdmin())) return; if (S) go({ name: 'home' }); },
@@ -1620,7 +1682,7 @@ async function doLogin(pid, pin) {
   }
   if (res.err) return toast(res.err);
   const old = MODE === 'server' ? LS.get('pd_c_' + pid) : null;
-  S = { me: res.me, token: res.token, cfg: res.cfg, recs: {}, dirty: {}, signs: res.signs || {} };
+  S = { me: res.me, token: res.token, cfg: res.cfg, recs: {}, dirty: {}, signs: res.signs || {}, shares: res.shares || {}, shared: res.shared || [] };
   res.recs.forEach(r => S.recs[r.k] = r);
   if (old && old.dirty) for (const k of Object.keys(old.dirty)) { const r = old.recs[k]; if (r && (!S.recs[k] || r.at > (S.recs[k].at || 0))) { S.recs[k] = r; S.dirty[k] = 1; } }
   if (MODE === 'server') { const salt = C.rnd(8); LS.set('pd_auth_' + pid, { salt, h: C.hashPin(salt, pin) }); }
@@ -1665,6 +1727,7 @@ document.addEventListener('change', e => {
   else if (t.dataset.kan != null) { const c = evalCtx(); if (c.ro) return; c.rec.kanaat = +t.value; putRec(c.rec); $('#kanv').textContent = fmt(+t.value); paintEval(); }
   else if (t.dataset.formsel != null) { V.fid = t.value; render(); }
   else if (t.dataset.ek != null && V.name === 'print') { V.ek = t.checked; render(true); }
+  else if (t.dataset.show != null && S) { const h = hiddenKeys().filter(k => k !== t.dataset.show); if (!t.checked) h.push(t.dataset.show); LS.set('pd_gizli_' + S.me.id, h); render(true); }
   else if (t.dataset.arr && D) { const a = getPath(D, t.dataset.arr) || []; const i = a.indexOf(t.value); if (t.checked && i < 0) a.push(t.value); if (!t.checked && i >= 0) a.splice(i, 1); setPath(D, t.dataset.arr, a); touch(); }
   else if (t.dataset.bind && D && (t.type === 'checkbox' || t.tagName === 'SELECT')) { setPath(D, t.dataset.bind, t.type === 'checkbox' ? t.checked : t.value); touch(); if (t.dataset.re != null) render(true); }
   else if (t.dataset.bind && D && t.dataset.num != null) render(true);

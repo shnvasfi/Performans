@@ -129,10 +129,27 @@ button.tmn:hover,button.tmc:hover{background:#f8faff}
 button.tmc.my:hover{background:#e6eeff}
 .tmp{border:0;border-left:1px solid #e4e7ef;background:none;font-size:12.5px;font-weight:650;color:var(--ink2)}
 button.tmp:hover{background:#f3f4f7}
+/* Sütun tikleri (puanları göster / gizle) ve bölüm müdürünün “Paylaş” sütunu */
+.shw{display:inline-flex;align-items:center;gap:5px;cursor:pointer}.shw input{width:15px;height:15px;margin:0;accent-color:var(--navy);cursor:pointer}
+.tmh>.tmc.off em{opacity:.45}
+.tmc.off{background:#fafbfd}
+.showbar{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;margin:0 0 10px;font-size:13px;font-weight:650;color:var(--ink2)}.showbar b{color:var(--mute)}
+.tm.sh{--sw:108px}
+.tm.sh .tmr{grid-template-columns:minmax(0,1fr) repeat(var(--n),var(--tw)) var(--pw) var(--sw)}
+.tms{display:flex;align-items:center;justify-content:center;gap:4px;min-width:0;border:0;border-left:1px solid #e4e7ef;background:none;padding:4px 2px;font-size:12.5px;font-weight:650;color:var(--ink2)}
+.tms i{font-style:normal}
+button.tms:hover{background:#f3f4f7}
+.tms.on{color:var(--ok)}.tms.chg{color:var(--warn)}.tms.pend{color:var(--mute)}
+.tmh>.tms em+em{display:none}
 @media (max-width:640px){
   .tm{--tw:52px}
   .tmr{grid-template-columns:minmax(0,1fr) repeat(var(--n),var(--tw))}
-  .tmp,.tmn .av{display:none}
+  .tm.sh{--sw:34px}
+  .tm.sh .tmr{grid-template-columns:minmax(0,1fr) repeat(var(--n),var(--tw)) var(--sw)}
+  .tms span,.tmh>.tms em{display:none}.tmh>.tms em+em{display:inline}
+  .tms i{font-size:16px}
+  .tmh .shw{flex-direction:column;gap:1px}.tmh .shw input{width:14px;height:14px}
+  .tmp,.tmn .av,.tmh>.tmp{display:none}
   .tmh em{display:none}.tmh em+em{display:inline}
   .tmh>.tmn{padding-left:10px}
   .tmn{padding:8px 6px 8px 10px}

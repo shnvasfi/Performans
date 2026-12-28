@@ -71,8 +71,9 @@
     const cfg = cfgOf(d, y), bands = bandsOf(d), R = (d.years[y] || {}).rows || {};
     const rows = list.map(p => {
       const r = R[p.id] || {}, prev = finalOf(d, String(+y - 1), p.id);      // maaş yazılmadıysa geçen yıl kesinleşen maaş
-      const score = r.s != null ? r.s : p.auto;
-      return { id: p.id, r, a: r.a != null ? r.a : prev ? prev.n : 0, carried: r.a == null && !!prev, auto: p.auto, score, manual: r.s != null, m: factor(bands, score) };
+      // Elle yazılan puan değerlendirmedekiyle aynıysa (ör. deneyip geri yazılmışsa) "elle yazıldı" sayılmaz
+      const manual = r.s != null && !(p.auto != null && round(r.s) === round(p.auto)), score = manual ? r.s : p.auto;
+      return { id: p.id, r, a: r.a != null ? r.a : prev ? prev.n : 0, carried: r.a == null && !!prev, auto: p.auto, score, manual, m: factor(bands, score) };
     });
     /* "Bütçeye sığdır": puanı olanların toplam zammı tam firma oranına denk gelecek şekilde taban oran ayarlanır. */
     let rate = cfg.t;
@@ -189,6 +190,10 @@
     function paint() {
       if (env().V.name !== 'maas' || !$('#payKpi')) return;
       const y = yr(), t = tab(), y1 = +y + 1, { m, R } = compute(y, t), c = R.cfg, all = !!c.all[t], cur = y === String(X.year());
+      // Değerlendirmeyle aynı kalan elle giriş kayıttan da silinir: puan bundan sonra yine değerlendirmeyi izler
+      let tidy = false;
+      for (const x of R.rows) if (x.r.s != null && !x.manual) { delete x.r.s; x.r.at = Date.now(); tidy = true; }
+      if (tidy) save();
       set($('[data-pay="t"]'), nf(c.t)); $('[data-pay="m"]').value = c.m ? '1' : '0';
       $('[data-pay="all"]').checked = all; $('[data-pay="fit"]').checked = !!c.fit; $('#payFitL').hidden = t !== 'perf' || all;
       let missing = 0;
@@ -256,7 +261,7 @@
         const id = el.closest('tr').dataset.pid, Y = yearOf(y), r = Object.assign({}, Y.rows[id]);
         const v = el.value.trim() === '' ? null : parseNum(el.value);
         if (v !== null && !(v >= 0 && v <= (k === 's' ? 100 : k === 'p' ? 1000 : 1e10))) return bad(k === 's' ? 'Puan 0 ile 100 arasında olmalı.' : 'Geçerli bir sayı yazın. Örnek: 45.000 ya da 45.000,50');
-        if (v === null) delete r[k]; else r[k] = v;
+        if (v === null || (k === 's' && round(v) === mine(id, y).score)) delete r[k]; else r[k] = v;
         r.at = now; Y.rows[id] = r;
       }
       save(); paint();

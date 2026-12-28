@@ -7,6 +7,7 @@
                              a = öz değerlendirme + imza zamanı → kişi, bölüm müdürü ve öz değerlendirmeyi görme yetkisi olan görevler açar
                              b = diğer kayıtlar (ekip ve yönetici değerlendirmeleri, imza) → yalnızca kişi ve bölüm müdürü açar
      h/<kişi>.json         Kurucunun o kişiye devrettiği kayıtlar (veri dosyası yüklendiğinde ya da bağlantı yenilendiğinde).
+     s/<yıl>/<kişi>.json   Kurucunun o kişiyle PAYLAŞTIĞI kendi değerlendirmesi: yalnızca o kişi ve kurucu açar; kurucu imzalar.
      m/maas.json           Kurucunun maaş planı: yalnızca kurucunun anahtarına şifrelenir; başka hiç kimse açamaz.
 
    Güven modeli
@@ -39,6 +40,7 @@
   const canon = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.keys(x).sort().reduce((o, n) => { o[n] = x[n]; return o; }, {}) : x);
   const ID_OK = /^[A-Za-z0-9_-]{1,40}$/, PIN_OK = /^\d{4,8}$/;
   const FILE_RE = /^u\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+)\.json$/, HAND_RE = /^h\/([A-Za-z0-9_-]+)\.json$/;
+  const SHARE_RE = /^s\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+)\.json$/;
   const TYPES = ['self', 'down', 'up', 'sub'];
 
   const MSG = {
@@ -290,7 +292,7 @@
     }
 
     // delSha: silme yönergelerinin (del) hangi ayar dosyasından okunduğu · delFix: kurucuda, depodaki dosyada eksik kalmış yönerge var (geri yazılacak)
-    const emptyBig = () => ({ cfg: null, dir: {}, kx: {}, links: {}, root: '', reopen: {}, del: {}, delSha: '', delFix: 0, tok: '', cfgSeq: 0, cfgSha: '', cfgBad: '', files: {}, hand: {}, tree: {}, etag: '', syncAt: 0 });
+    const emptyBig = () => ({ cfg: null, dir: {}, kx: {}, links: {}, root: '', reopen: {}, del: {}, delSha: '', delFix: 0, tok: '', cfgSeq: 0, cfgSha: '', cfgBad: '', files: {}, hand: {}, shr: {}, tree: {}, etag: '', syncAt: 0 });
     // Silinen değerlendirmeler için → force: o yılın dosyası hemen (onsuz) yeniden yazılacak · stale: depodaki dosyamda silinmiş bir
     // kayıt duruyor · fixAt: dosya bu nedenle en son ne zaman yeniden yazıldı
     const emptyMine = () => ({ recs: {}, dirty: {}, up: {}, force: {}, stale: {}, fixAt: {} });
@@ -392,9 +394,17 @@
           if (f.by !== me && f.a && f.a.signedAt && p && (amAdmin() || (roleOf(person(me)).seesSelf || []).includes(p.roleId)) && !(reTs(f.year, f.by) >= f.a.signedAt)) signs[f.year + '|' + f.by] = f.a.signedAt;
         }
         for (const r of Object.values(mn.recs)) if (r.type === 'sub' && r.sig) signs[r.year + '|' + me] = r.signedAt || r.at || 1;
+        // Paylaşımlar: kurucu neyi kiminle paylaştığını (shares), diğerleri kendisiyle paylaşılanı (shared) görür
+        const shares = {}, shared = [];
+        for (const path of Object.keys(st.shr)) {
+          const x = st.shr[path], m = SHARE_RE.exec(path), on = !!x.rec && !gone(x.rec);
+          if (!m) continue;
+          if (amRoot()) { if (on || x.pend) shares[m[1] + '|' + m[2]] = { on, at: x.at, recAt: on ? x.rec.at : 0, pend: !!x.pend }; }
+          else if (x.pid === me && on) shared.push({ rec: x.rec, at: x.at });
+        }
         // Ekrana her zaman KOPYA verilir. Kayıtların kendisi verilirse ekranda yapılan değişiklik buradaki kaydı da değiştirir,
         // put() "yeni bir şey yok" sanır: cevaplar ne "gönderilecek" diye işaretlenir ne cihaza yazılır ve kaybolur.
-        return C.clone({ me: pubP(person(me)), cfg: cfgView(), recs, signs, gh: info() });
+        return C.clone({ me: pubP(person(me)), cfg: cfgView(), recs, signs, shares, shared, gh: info() });
       }
       function rawRec(pid, k) {
         let best = null;
@@ -572,6 +582,37 @@
       /* Depo o an meşgulse devir dosyaları beklemede kalır (pend); bir sonraki eşitlemede yazılır. */
       const tryClean = async () => { try { await cleanHand(); } catch (e) { if (e.code !== 'busy') throw e; } };
 
+      /* ---- Paylaşılan değerlendirmeler ---- */
+      const shareAud = pid => [pid, st.root].filter(id => st.dir[id]).map(id => ({ id, e: st.dir[id].e }));
+      async function pullShare(path, pid) {
+        const text = await cl.get(path); if (text == null) return;
+        const rs = await blobSha(text), cur = st.shr[path] || {};
+        const rp = st.dir[st.root]; if (!rp) return;
+        try {
+          const f = JSON.parse(text); if (f.p !== st.root || !(await verify(path, st.root, f.b, f.s, rp.s))) throw 0;
+          const body = JSON.parse(f.b); if (cur.seq && body.seq < cur.seq) throw 0;          // eski sürüm geri konmuş
+          const e = await open(body.e, me, keys.e, path + '|e'), r = e && e.rec;
+          if (!r || !basicOk(r, st.root) || r.type !== 'down' || r.about !== pid) throw 0;
+          st.shr[path] = { pid, rs, seq: body.seq, aud: body.e.aud, rec: r, at: e.at };
+        } catch (err) { st.shr[path] = Object.assign({ pid }, cur, { rs }, amRoot() && cur.rec ? { pend: 1 } : {}); }     // bozuksa elimdeki kalır; kurucu doğrusunu yeniden yazar
+      }
+      /* Kurucu: bekleyen paylaşımı yazar ya da kaldırır. true: çakışma, yeniden dene. */
+      async function writeShare(path) {
+        const x = st.shr[path], cur = st.tree[path];
+        if (!x.rec || gone(x.rec)) {                                                        // geri alındı ya da değerlendirme silindi
+          if (cur) { const r = await cl.del(path, cur); if (r.conflict) return true; delete st.tree[path]; st.etag = ''; }
+          delete st.shr[path]; return false;
+        }
+        const A = shareAud(x.pid); if (A.length < 2) return false;                          // kişinin henüz bağlantısı yok: beklemede kalır
+        const body = { seq: Math.max(now(), (x.seq || 0) + 1), at: now(), e: Object.assign({ aud: audHash(A) }, await seal({ rec: x.rec, at: x.at }, A, path + '|e')) };
+        const r = await cl.put(path, await signFile(path, me, body, keys.s), cur);
+        if (r.conflict) return true;
+        st.tree[path] = r.sha; st.etag = '';
+        st.shr[path] = { pid: x.pid, rs: r.sha, seq: body.seq, aud: body.e.aud, rec: x.rec, at: x.at };
+        return false;
+      }
+      const shareDue = x => x.pend || (!!x.rec && (gone(x.rec) || (shareAud(x.pid).length === 2 && x.aud !== audHash(shareAud(x.pid)))));      // bağlantısı yenilenen kişi için yeniden şifrele
+
       /* ---- Kendi dosyalarım ---- */
       /* Depodaki dosyamda hangi kayıtların durduğunun özeti (up.h). "gönderilecek" işareti bir hata yüzünden konmamış olsa bile
          cihazdaki kayıtlar depodakinden farklıysa dosya yeniden gönderilir. Eski sürümden kalan cihazlarda özet yoktur: güncellemeden
@@ -718,8 +759,12 @@
               if (m) { if (m[2] !== me && wanted(m[2]) && !(st.files[path] && st.files[path].rs === st.tree[path])) jobs.push(() => pullFile(path, m[1], m[2])); continue; }
               m = HAND_RE.exec(path);
               if (m && (m[1] === me || amAdmin()) && !(st.hand[m[1]] && st.hand[m[1]].rs === st.tree[path])) { const pid = m[1]; jobs.push(() => pullHand(path, pid)); }
+              m = SHARE_RE.exec(path);
+              if (m && (amRoot() || m[2] === me) && !(st.shr[path] && (st.shr[path].pend || st.shr[path].rs === st.tree[path]))) { const pid = m[2]; jobs.push(() => pullShare(path, pid)); }
             }
             await pool(jobs, 4);
+            // paylaşımı kaldırılanlar cihazdan da silinir (kurucuda gönderilmeyi bekleyenler kalır)
+            for (const path of Object.keys(st.shr)) { const x = st.shr[path]; if (!(amRoot() && x.pend) && (!st.tree[path] || (!amRoot() && x.pid !== me))) delete st.shr[path]; }
             for (const path of Object.keys(st.files)) if (!wanted(st.files[path].by)) delete st.files[path];     // görme yetkim kalkmışsa cihazdaki kopya da silinir
             if (!amRoot()) for (const pid of Object.keys(st.hand)) if (!st.tree['h/' + pid + '.json'] || (pid !== me && !amAdmin())) delete st.hand[pid];
             // 2) kendi dosyalarım
@@ -752,6 +797,9 @@
               delete mn.force[y]; delete mn.stale[y];
               mn.up[y] = { sha: r.sha, seq: f.body.seq, a: f.body.a.aud, b: f.body.b.aud, h: f.h };
               for (const k of Object.keys(f.sent)) if (mn.recs[k] && mn.recs[k].at === f.sent[k]) delete mn.dirty[k];
+            }
+            if (!conflict && amRoot()) for (const path of Object.keys(st.shr)) {               // paylaşımlar (yalnızca kurucu)
+              if (shareDue(st.shr[path]) && await writeShare(path)) { conflict = true; break; }
             }
             if (!conflict && await syncPay()) conflict = true;                                  // maaş planı (yalnızca kurucu)
             if (!conflict) break;
@@ -835,6 +883,15 @@
         }
         const v = view();
         return { ok: 1, recs: v.recs, signs: v.signs };
+      });
+      /* Kurucu: bir kişi için yaptığı değerlendirmeyi (şu anki hâliyle) o kişiye açar ya da geri alır.
+         Bu cihaza hemen yazılır; depoya sıradaki eşitlemede gider (internet yokken de çalışır). */
+      const share = (pid, year, on) => op(async () => {
+        needRoot();
+        const path = 's/' + yKey(year) + '/' + pid + '.json', r = mn.recs[C.key(year, 'down', me, pid)];
+        if (on && (!r || gone(r))) throw fail('arg', 'Önce bu kişiyi değerlendirin.');
+        st.shr[path] = Object.assign({}, st.shr[path], { pid, rec: on ? C.clone(r) : null, at: now(), pend: 1 });
+        return { ok: 1, shares: view().shares };
       });
       async function newKeys(pid) {
         const K = await genKeys(), ps = b64u(rndBytes(32));
@@ -923,7 +980,7 @@
       });
 
       return {
-        acct, view, put, sync, saveConfig, reopen, delRec, link, links, myLink, exportDb, importDb, changePin, setToken,
+        acct, view, put, sync, saveConfig, reopen, delRec, share, link, links, myLink, exportDb, importDb, changePin, setToken,
         dirty: () => Object.keys(mn.dirty), ready: () => !!st.cfg && !!person(me),
         payPut, payGet: () => amRoot() && pay.d ? C.clone(pay.d) : null, payDirty: () => !!pay.dirty && amRoot(), payVer: () => payN,
         _init: init, _saveSecrets: saveSecrets, _bootstrap: bootstrap, _inited: () => !!st.cfgSeq,

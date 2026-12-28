@@ -238,6 +238,17 @@
     for (const r of Object.values(db.recs)) if (r.type === 'sub' && r.sig && ok(r.by)) out[r.year + '|' + r.by] = r.signedAt || r.at || 1;
     return out;
   }
+  /* Bölüm müdürünün kişilerle paylaştığı kendi değerlendirmeleri: db.shares = { 'yıl|kişi': { at, rec } }.
+     Müdür neyi paylaştığını (shares), diğerleri yalnızca kendisiyle paylaşılanı (shared) alır. */
+  function shareView(db, u) {
+    const shares = {}, shared = [], admin = !!roleOf(db, u).admin;
+    for (const [k, x] of Object.entries(db.shares || {})) {
+      const del = delAt(db, x.rec.k); if (del && (x.rec.at || 0) <= del) continue;          // silinen değerlendirme paylaşılmaz
+      if (admin) shares[k] = { on: true, at: x.at, recAt: x.rec.at, pend: false };
+      else if (x.rec.about === u.id) shared.push({ rec: x.rec, at: x.at });
+    }
+    return { shares, shared };
+  }
   /* Kullanıcının değerlendireceği kişiler */
   function team(cfg, u) {
     const role = cfg.roles.find(r => r.id === u.roleId) || { evaluates: [] };
@@ -346,7 +357,7 @@
       const token = rnd(24);
       db.sessions[sha256(token)] = { pid: pr.id, at: Date.now() };
       db._dirty = 1;
-      return { ok: 1, token, me: pub(pr), cfg: cfgOf(db), recs: visible(db, pr), signs: signs(db, pr), now: Date.now() };
+      return Object.assign({ ok: 1, token, me: pub(pr), cfg: cfgOf(db), recs: visible(db, pr), signs: signs(db, pr), now: Date.now() }, shareView(db, pr));
     }
 
     const me = auth(db, p.token);
@@ -370,7 +381,7 @@
         if (r.type === 'sub' && ex && ex.sig) { rejected.push(r.k); continue; }
         if (!ex || (r.at || 0) > (ex.at || 0)) { prune(db, r); db.recs[r.k] = r; db._dirty = 1; }
       }
-      return { ok: 1, me: pub(me), cfg: cfgOf(db), recs: visible(db, me), signs: signs(db, me), rejected, now: Date.now() };
+      return Object.assign({ ok: 1, me: pub(me), cfg: cfgOf(db), recs: visible(db, me), signs: signs(db, me), rejected, now: Date.now() }, shareView(db, me));
     }
     if (op === 'changePin') {
       if (hashPin(me.pin.salt, p.oldPin) !== me.pin.hash) return { err: 'Mevcut PIN hatalı.' };
@@ -440,6 +451,17 @@
         db._dirty = 1;
       }
       return { ok: 1, recs: visible(db, me), signs: signs(db, me) };
+    }
+    /* Müdürün bir kişi için yaptığı değerlendirmeyi (şu anki hâliyle) o kişiye açar ya da geri alır. */
+    if (op === 'share') {
+      const k = p.year + '|' + p.personId;
+      if (p.on) {
+        const rk = key(p.year, 'down', me.id, p.personId);
+        if (!Object.prototype.hasOwnProperty.call(db.recs, rk)) return { err: 'Önce bu kişiyi değerlendirin.' };
+        (db.shares || (db.shares = {}))[k] = { at: Date.now(), rec: clone(db.recs[rk]) };
+      } else if (db.shares) delete db.shares[k];
+      db._dirty = 1;
+      return { ok: 1, shares: shareView(db, me).shares };
     }
     if (op === 'export') {
       const out = clone(db); delete out.sessions; delete out._dirty;

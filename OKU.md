@@ -49,7 +49,7 @@ GitHub'ın sayfaları İngilizcedir; düğme adları aşağıda aynen yazılıd�
 
 Ana sayfadaki **Maaş ve zam planı** kartı yalnızca size görünür.
 
-- **Puanlar kendiliğinden gelir:** o yıl kişi için *sizin* yaptığınız değerlendirme tamamlandıysa puanı satıra yazılır. İsterseniz elle başka bir puan yazabilirsiniz; kutuyu boşaltınca sizin değerlendirmenize döner.
+- **Puanlar kendiliğinden gelir:** o yıl kişi için *sizin* yaptığınız değerlendirme tamamlandıysa puanı satıra yazılır. İsterseniz elle başka bir puan yazabilirsiniz; kutuyu boşaltınca (ya da değerlendirmedeki puanı yazınca) sizin değerlendirmenize döner.
 - Her kişinin o yılki maaşını yazın, **firma zam oranını** girin. Üç görünüm vardır: *Performansa göre* (**Zam oranları** tablosu: hangi puana yüzde kaç zam; ekrandan değiştirilir, siyah satır değişince diğerleri kendiliğinden hesaplanır), *Oranla zam*, *Yeni maaşı gir*.
 - **Kesinleştir** dediğinizde yeni maaşlar kayda geçer ve gelecek yılın başlangıç maaşı olur. Kişinin adına dokununca yıl yıl maaş geçmişi ve notunuz görünür.
 - Maaş verileri veri deposunda `m/maas.json` dosyasındadır ve **yalnızca sizin anahtarınızla** şifrelenir; diğer yöneticiler dahil hiç kimse açamaz.
@@ -156,6 +156,8 @@ Sonuç harfi: A 90–100 Üstün · B 75–89 Beklenenin Üstünde · C 50–74 
 - **Tablo görünümü:** Ana sayfada her satır bir kişi, sütunlar **Öz · Sorumlu · Yönetici · Müdür**; mavi sütun sizin değerlendirmenizdir. Formun içinde de her maddede aynı sütunlar vardır ve her şıkta o harfi kimin verdiği görünür. Yalnız görme yetkiniz olan sütunlar çıkar: yönetici, çalışanın kendine verdiğini (**Öz**) görür; bölüm müdürü hepsini görür. Varsayılan ayarda sorumlu ve çalışanlar başkasının verdiğini görmez.
 - Kısa formları ("değerlendireni değerlendir": yönetici, otomasyon sorumlusu ve bölüm müdürü için doldurulanlar) yalnızca bölüm müdürü görür.
 - Bu yetkiler **Yönetim › Görevler** ekranından değiştirilir.
+- **Müdür değerlendirmesini paylaşma:** kurulumu yapan bölüm müdürü, ana sayfadaki **Paylaş** sütunundan bir kişi için yaptığı değerlendirmeyi o kişiye açar. Kişi bunu ana sayfasındaki **Bölüm müdürünüzün değerlendirmesi** kartında salt okunur görür (puanlar, seçilen ifadeler, görüşler; müdürün imza görüntüsü yoktur). Paylaşılan o anki hâlidir; sonradan değiştirirseniz **Güncelle** çıkar. Paylaşım geri alınabilir; kişinin daha önce gördüğü ya da indirdiği kendisinde kalır. Yalnız o kişinin anahtarıyla açılır (`s/<yıl>/<kişi>.json`).
+- **Sunum için gizleme:** **Öz · Sorumlu · Yönetici** başlıklarındaki tik kaldırılınca o puanlar ana sayfada, form içinde, kişi ayrıntısında ve Genel bakış'ta gösterilmez. Seçim yalnız o cihazdadır; veriler silinmez.
 
 ## Dosyalar
 
