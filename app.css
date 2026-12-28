@@ -475,3 +475,8 @@ details.it .body{padding:4px 12px 12px}
   .payt input[type=text],.payt input:disabled,.payt .psc input.man{border:0;background:none;width:78px;padding:0}
   .payt .psc input[type=text]{width:40px}
 }
+
+/* Değerlendirme formu: cevapsız kalanlara gitme düğmesi ve işareti */
+.missbtn{position:fixed;right:max(16px,calc(50vw - 440px));bottom:calc(84px + env(safe-area-inset-bottom));z-index:19;border-radius:99px;box-shadow:0 6px 20px rgba(200,16,46,.35)}
+.missbtn[hidden]{display:none}
+.mb.miss,.fld.miss{outline:2px solid var(--brand);outline-offset:6px;border-radius:8px;background:#fff5f6}

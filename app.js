@@ -33,7 +33,7 @@ const GH = window.PDGh ? PDGh.device({ get: k => LS.get(k, null), set: (k, v) =>
 const GH_QUIET = 20000, GH_GAP = 300000, GH_MAX = 360000, GH_POLL = 120000;
 /* Sürüm numarası: her yayında bir artar ve sw.js'teki önbellek adıyla ("pd-v" + aynı sayı) BİRLİKTE değiştirilir. Ekranda "v12" gibi
    görünür; uygulama, yayındaki sw.js'e bakarak daha yeni bir sürüm olup olmadığını kendisi denetler (aşağıda: checkVersion). */
-const VERSION = 16;
+const VERSION = 17;
 const verTxt = () => 'v' + VERSION;
 
 /* ---------- Altyapı ---------- */
@@ -594,9 +594,25 @@ function vEval() {
     h += '<div class="fld"><label>Uygun aksiyon</label>' + st().actions.map((a, i) => '<label class="radio"><input type="radio" name="aks" value="' + i + '" data-radio="aksiyon"' + (String(rec.notes.aksiyon) === String(i) ? ' checked' : '') + (c.ro ? ' disabled' : '') + '>' + esc(a) + '</label>').join('') + '</div>' +
       '<div class="fld"><label>Potansiyel değerlendirmesi</label><small>Ölçütler: inisiyatif, yaratıcılık, analiz yeteneği, problem çözme, liderlik.</small><div class="row">' + [['var', 'Var'], ['yok', 'Yok']].map(([v, t]) => '<label class="radio" style="flex:1"><input type="radio" name="pot" value="' + v + '" data-radio="pot"' + (rec.notes.pot === v ? ' checked' : '') + (c.ro ? ' disabled' : '') + '>' + t + '</label>').join('') + '</div></div>';
   }
-  h += '</div></section></div><div class="sticky"><div class="in"><div><span class="big" id="fscore"></span><small id="fhint"></small></div><span class="sp"></span><button class="btn" data-a="back">' + (c.ro ? 'Kapat' : 'Kaydet ve kapat') + '</button></div></div>';
+  h += '</div></section></div>' + (c.ro ? '' : '<button class="btn red missbtn" id="pmiss" data-a="nextmiss" hidden></button>') + '<div class="sticky"><div class="in"><div><span class="big" id="fscore"></span><small id="fhint"></small></div><span class="sp"></span><button class="btn" data-a="back">' + (c.ro ? 'Kapat' : 'Kaydet ve kapat') + '</button></div></div>';
   setTimeout(paintEval, 0);
   return h;
+}
+/* Cevapsız kalanlar, ekrandaki sırasıyla: madde blokları ve (verilmediyse) kanaat notu. Puanlamanın saydığı ölçüye bakılır. */
+let missAt = null;
+function missingEls(c) {
+  const out = [];
+  if (!c.form || c.ro) return out;
+  for (const sec of c.form.sections) for (const it of sec.items) {
+    const r = c.sc.items[it.id], card = $('#q-' + it.id);
+    if (!r || !card || r.done) continue;
+    const blocks = $$('.mb', card);
+    r.letters.forEach((L, k) => { if (!L && blocks[k]) out.push(blocks[k]); });
+  }
+  // kanaat notu ancak maddeler bitince sıraya girer: düğmedeki sayı ile durak sayısı aynı kalsın
+  const kan = !out.length && c.sc.km && (c.rec.kanaat == null || c.rec.kanaat === '') ? $('.kan') : null;
+  if (kan) out.push(kan.closest('.fld'));
+  return out;
 }
 function paintEval() {
   if (V.name !== 'eval') return;
@@ -622,6 +638,10 @@ function paintEval() {
       el.title = (r.of > 1 ? 'Maddelerin ortalaması ' + fnum(r.avg, 1) + ' → ' : '') + r.letter + ' (' + (st().levels[r.letter] || '') + ') · değer ' + fnum(r.deger) + ' × ağırlık ' + fnum(r.w) + ' = ' + fnum(r.pxa);
     } else { el.textContent = fmt(r.val); el.title = 'Sorunun puanı (maddelerinin ortalaması)'; }
   }
+  // "Cevapsızı göster": form yarım kaldıysa (ya da yalnız kanaat notu eksikse) görünür
+  const miss = missingEls(c), pm = $('#pmiss');
+  if (pm) { pm.hidden = !miss.length || !sc.answered; pm.textContent = left ? 'Cevapsızı göster (' + left + ') ↓' : 'Kanaat notuna git ↓'; }
+  $$('.mb.miss,.fld.miss').forEach(e => { if (!miss.includes(e)) e.classList.remove('miss'); });
   const g = C.grade(sc.final, st());
   $('#fscore').innerHTML = sc.final == null ? '–' : fmt(sc.final) + ' ' + gradeHtml(sc.final);
   $('#fhint').textContent = sc.complete ? (g ? g.label : '') + (hr && c.rec.type === 'self' ? ' · kanaat notu hariç' : '') : (left ? left + ' madde kaldı' : 'Kanaat notu bekleniyor');
@@ -1281,6 +1301,13 @@ const A = {
     const k = C.key(year(), 'sub', S.me.id);
     putRec({ k, year: year(), type: 'sub', by: S.me.id, sig, signedAt: Date.now() });
     persist(); scheduleSync(0); toast('İmzalandı ve gönderildi.'); go({ name: 'home' });
+  },
+  /* Her basışta sıradaki cevapsıza gider; sona gelince başa döner. */
+  nextmiss() {
+    const list = missingEls(evalCtx()); if (!list.length) return;
+    const el = (missAt && missAt.isConnected && list.find(e => missAt.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING)) || list[0];
+    $$('.mb.miss,.fld.miss').forEach(e => e.classList.remove('miss'));
+    missAt = el; el.classList.add('miss'); el.scrollIntoView({ behavior: 'smooth', block: 'center' });
   },
   pick(el) {
     const c = evalCtx(); if (c.ro) return;
