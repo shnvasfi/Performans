@@ -33,7 +33,7 @@ const GH = window.PDGh ? PDGh.device({ get: k => LS.get(k, null), set: (k, v) =>
 const GH_QUIET = 20000, GH_GAP = 300000, GH_MAX = 360000, GH_POLL = 120000;
 /* Sürüm numarası: her yayında bir artar ve sw.js'teki önbellek adıyla ("pd-v" + aynı sayı) BİRLİKTE değiştirilir. Ekranda "v12" gibi
    görünür; uygulama, yayındaki sw.js'e bakarak daha yeni bir sürüm olup olmadığını kendisi denetler (aşağıda: checkVersion). */
-const VERSION = 21;
+const VERSION = 22;
 const verTxt = () => 'v' + VERSION;
 
 /* ---------- Altyapı ---------- */
@@ -1647,6 +1647,10 @@ document.addEventListener('click', e => {
   const fn = A[el.dataset.a]; if (fn) { e.preventDefault(); fn(el, e); }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset && e.target.dataset.enter) A[e.target.dataset.enter](); else if (e.key === 'Enter' && e.target.dataset && e.target.dataset.pay != null) e.target.blur(); });
+/* Maaş ekranındaki bir kutuya girince yazının tamamı seçilir: yazılan sayı eskisine eklenmez, yerine geçer. */
+let justSelected = null;
+document.addEventListener('focusin', e => { const t = e.target; if (t.dataset && t.dataset.pay != null && t.type === 'text') { t.select(); justSelected = t; } });
+document.addEventListener('mouseup', e => { if (e.target === justSelected) e.preventDefault(); justSelected = null; });
 document.addEventListener('input', e => {
   const t = e.target;
   if (t.dataset.note != null && V.name === 'eval') { const c = evalCtx(); if (c.ro) return; c.rec.notes[t.dataset.note] = t.value; putRec(c.rec); }

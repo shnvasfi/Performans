@@ -485,32 +485,49 @@ details.it .body{padding:4px 12px 12px}
 .zamt tr.base td{background:#111}
 .zamt tr.base input[type=text]{color:#fff}
 .zamt tr.base input[type=text]:focus{color:#c00000}
-.payt td{white-space:nowrap}
-.payt input[type=text]{width:112px;padding:6px 8px;text-align:right;font-variant-numeric:tabular-nums}
-.payt input:disabled{background:#f7f8fa;border-color:transparent;color:var(--ink2);opacity:1}
-.payt td.pn{position:sticky;left:0;z-index:1;background:#fff;white-space:normal;min-width:150px}
+/* Maaş listesi: çizgili tablo, değerler başlığın tam altında ortada */
+.payt{table-layout:fixed;min-width:860px}
+table.t.payt th{padding:9px 6px;text-align:center;background:#1c2745;color:#fff;border:1px solid #3a4874;white-space:normal}
+table.t.payt th:nth-child(1){width:20%;padding-left:12px;text-align:left}
+table.t.payt th:nth-child(2){width:15%}
+table.t.payt th:nth-child(3),table.t.payt th:nth-child(6){width:15%}
+table.t.payt th:nth-child(4),table.t.payt th:nth-child(5){width:11%}
+table.t.payt th:nth-child(7){width:13%}
+table.t.payt td{padding:7px 6px;text-align:center;border:1px solid #d8dde9;white-space:nowrap}
+table.t.payt td.pn{position:sticky;left:0;z-index:1;padding-left:12px;text-align:left;background:#fff;white-space:normal}
+table.t.payt tr.grpr td{padding:5px 12px;text-align:left;background:#e9edf5}
+/* Bir satırdaki bütün değerler aynı hizada dursun (altındaki küçük notlar hizayı bozmasın) */
+table.t.payt tr[data-pid] td{vertical-align:top}
+table.t.payt td.num,table.t.payt td.pd,table.t.payt td.pn{line-height:34px}
+.payt input[type=text]{width:100%;max-width:124px;height:34px;padding:5px 6px;border-radius:6px;text-align:center;font-variant-numeric:tabular-nums}
+.payt input:disabled{background:transparent;border-color:transparent;color:var(--ink);opacity:1}
 .payt .pn .link{padding:0;font-weight:650;font-size:14.5px;color:var(--ink);text-align:left;text-decoration:none}
-.payt td small{display:block;color:var(--mute);font-size:12px;margin-top:3px}
+.payt td small{display:block;color:var(--mute);font-size:12px;margin-top:2px}
 .payt td small .link{padding:0;font-size:12px;color:#2452a6;font-weight:650}
-.payt .psc>div{display:flex;align-items:center;gap:6px}
-.payt .psc input[type=text]{width:68px}
+.payt .psc>div{position:relative;display:flex;justify-content:center}
+.payt .psc input[type=text]{width:64px}
+.payt .psc .pgr{position:absolute;left:calc(50% + 37px);top:50%;transform:translateY(-50%)}
 .payt .psc input.man{border-color:#c26a00;background:var(--warnbg)}
-.payt .num,.payh .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.payt .num,.payh .num{text-align:center;font-variant-numeric:tabular-nums;white-space:nowrap}
+table.t.payh th,table.t.payh td{text-align:center}
+#payCmp th,#payCmp td{text-align:center}
+#payCmp th:first-child,#payCmp td:first-child{text-align:left}
 .payfin{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:14px 0;color:var(--ink2);font-size:13.5px}
-#payBands input[type=text]{width:100px;text-align:right}
 #payCmp tr.on td{background:var(--okbg)}
 @media (max-width:700px){.paykpi{grid-template-columns:1fr 1fr;padding:14px;gap:12px}.payhead .sp{flex-basis:100%}}
 /* Telefonda tablo yerine kişi başına bir kart: başlıklar hücrelerin üstüne yazılır */
 @media screen and (max-width:640px){
   .payt,.payt tbody,.payt tr,.payt td{display:block}
+  .payt{table-layout:auto;min-width:0}
   .payt thead{display:none}
-  .payt tr[data-pid]{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;padding:12px;border-bottom:1px solid var(--line)}
-  .payt tr[data-pid] td{padding:0;border:0;white-space:normal;text-align:left;min-width:0}
-  .payt tr[data-pid] td::before{content:attr(data-l);display:block;font-size:11px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.04em;margin-bottom:3px}
+  .payt tr[data-pid]{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;padding:12px;border-bottom:2px solid #d8dde9}
+  .payt tr[data-pid] td{padding:0;border:0;white-space:normal;text-align:center;min-width:0}
+  .payt tr[data-pid] td::before{content:attr(data-l);display:block;line-height:1.4;font-size:11px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.04em;margin-bottom:3px}
   .payt tr[data-pid] td.pn{grid-column:1/-1;position:static}
   .payt tr[data-pid] td.pn::before{content:none}
-  .payt tr[data-pid] input[type=text]{width:100%;text-align:left}
+  .payt tr[data-pid] input[type=text]{width:100%;max-width:none}
   .payt tr[data-pid] .psc input[type=text]{width:72px}
+  .payt tr[data-pid] .psc .pgr{left:calc(50% + 41px)}
 }
 @page pay{size:A4 landscape;margin:9mm}
 @media print{
@@ -519,10 +536,14 @@ details.it .body{padding:4px 12px 12px}
   .paykpi{background:none;color:#000;border:1px solid #999;grid-template-columns:repeat(4,1fr);padding:10px}
   .paykpi small{color:#333}
   .pay .tblw,.pay .paycard{overflow:visible;box-shadow:none}
-  .payt{font-size:9.5pt}
-  .payt td.pn{position:static}
-  .payt input[type=text],.payt input:disabled,.payt .psc input.man{border:0;background:none;width:78px;padding:0}
+  .payt{font-size:9.5pt;min-width:0}
+  table.t.payt th{background:#eee;color:#000;border-color:#999}
+  table.t.payt td{border-color:#999}
+  table.t.payt td.pn{position:static}
+  table.t.payt td.num,table.t.payt td.pd,table.t.payt td.pn{line-height:1.4}
+  .payt input[type=text],.payt input:disabled,.payt .psc input.man{border:0;background:none;width:78px;height:auto;padding:0}
   .payt .psc input[type=text]{width:40px}
+  .payt .psc .pgr{left:calc(50% + 24px)}
 }
 
 /* Değerlendirme formu: cevapsız kalanlara gitme düğmesi ve işareti */
