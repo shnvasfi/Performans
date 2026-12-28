@@ -33,7 +33,7 @@ const GH = window.PDGh ? PDGh.device({ get: k => LS.get(k, null), set: (k, v) =>
 const GH_QUIET = 20000, GH_GAP = 300000, GH_MAX = 360000, GH_POLL = 120000;
 /* Sürüm numarası: her yayında bir artar ve sw.js'teki önbellek adıyla ("pd-v" + aynı sayı) BİRLİKTE değiştirilir. Ekranda "v12" gibi
    görünür; uygulama, yayındaki sw.js'e bakarak daha yeni bir sürüm olup olmadığını kendisi denetler (aşağıda: checkVersion). */
-const VERSION = 19;
+const VERSION = 20;
 const verTxt = () => 'v' + VERSION;
 
 /* ---------- Altyapı ---------- */
@@ -239,7 +239,8 @@ function getRec(type, about, by) {
   const k = C.key(year(), type, by, about);
   return S.recs[k] || { k, year: year(), type, by, about, ans: {}, notes: {}, kanaat: null, at: 0 };
 }
-function putRec(rec) { rec.at = Date.now(); S.recs[rec.k] = rec; S.dirty[rec.k] = 1; persistSoon(); scheduleSync(); paintSync(); }
+/* at her değişiklikte mutlaka büyür: başka cihazın saati ileride olsa bile buradaki yeni cevap "eski" sayılıp atılmasın. */
+function putRec(rec) { rec.at = Math.max(Date.now(), (rec.at || 0) + 1); S.recs[rec.k] = rec; S.dirty[rec.k] = 1; persistSoon(); scheduleSync(); paintSync(); }
 const subOf = pid => S.recs[C.key(year(), 'sub', pid)];
 const signed = pid => { const s = subOf(pid); return !!(s && s.sig); };
 // Başkasının imza zamanı (0 = imzalamadı): bölüm müdürü imza kaydının kendisini, diğerleri sunucunun gönderdiği zamanı görür.
@@ -1367,7 +1368,7 @@ const A = {
     const wasDone = ms.every(m => a[m.id]);
     if (a[mid] === v) delete a[mid]; else a[mid] = v;          // aynı seçeneğe tekrar basmak seçimi kaldırır
     if (Object.keys(a).length) rec.ans[it.id] = a; else delete rec.ans[it.id];
-    putRec(rec);
+    putRec(rec); persist();      // şık seçimi beklemeden cihaza yazılır
     const card = $('#q-' + it.id), mb = el.closest('.mb'), done = ms.every(m => a[m.id]);
     $$('.opt,.hb', mb).forEach(b => b.classList.toggle('sel', b.dataset.v === a[mid]));
     const hc = $('.half .mtd.my', mb); if (hc) hc.innerHTML = HALF.includes(a[mid]) ? '<i class="' + a[mid][0] + '">' + fnum(C.PTS[a[mid]]) + '</i>' : '';

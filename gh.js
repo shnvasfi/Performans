@@ -392,7 +392,9 @@
           if (f.by !== me && f.a && f.a.signedAt && p && (amAdmin() || (roleOf(person(me)).seesSelf || []).includes(p.roleId)) && !(reTs(f.year, f.by) >= f.a.signedAt)) signs[f.year + '|' + f.by] = f.a.signedAt;
         }
         for (const r of Object.values(mn.recs)) if (r.type === 'sub' && r.sig) signs[r.year + '|' + me] = r.signedAt || r.at || 1;
-        return { me: pubP(person(me)), cfg: cfgView(), recs, signs, gh: info() };
+        // Ekrana her zaman KOPYA verilir. Kayıtların kendisi verilirse ekranda yapılan değişiklik buradaki kaydı da değiştirir,
+        // put() "yeni bir şey yok" sanır: cevaplar ne "gönderilecek" diye işaretlenir ne cihaza yazılır ve kaybolur.
+        return C.clone({ me: pubP(person(me)), cfg: cfgView(), recs, signs, gh: info() });
       }
       function rawRec(pid, k) {
         let best = null;
@@ -571,22 +573,43 @@
       const tryClean = async () => { try { await cleanHand(); } catch (e) { if (e.code !== 'busy') throw e; } };
 
       /* ---- Kendi dosyalarım ---- */
+      /* Depodaki dosyamda hangi kayıtların durduğunun özeti (up.h). "gönderilecek" işareti bir hata yüzünden konmamış olsa bile
+         cihazdaki kayıtlar depodakinden farklıysa dosya yeniden gönderilir. Eski sürümden kalan cihazlarda özet yoktur: güncellemeden
+         sonraki ilk eşitlemede kendi dosyası bir kez yeniden yazılır, yalnız cihazda kalmış cevaplar da böylece gider. */
+      const recHash = recs => C.sha256(canon(recs.slice().sort((a, b) => a.k < b.k ? -1 : a.k > b.k ? 1 : 0)));
       function needUpload(y) {
         const recs = Object.values(mn.recs).filter(r => yKey(r.year) === y); if (!recs.length) return false;
         if (recs.some(r => mn.dirty[r.k])) return true;
         const up = mn.up[y]; if (!up) return true;
-        return up.a !== audHash(aud(me, true)) || up.b !== audHash(aud(me, false));      // alıcılar değişmiş: yeniden şifrele
+        if (up.a !== audHash(aud(me, true)) || up.b !== audHash(aud(me, false))) return true;      // alıcılar değişmiş: yeniden şifrele
+        return up.h !== recHash(recs);
+      }
+      /* Güncellemeden sonraki ilk birleştirme: aynı form bu arada başka cihazda yeniden açılıp birkaç şık işaretlendiyse, yalnız bu
+         cihazda kalmış cevaplar silinmesin; yeni sürümde boş olanlar eskisinden tamamlanır. Eklenecek bir şey yoksa null döner. */
+      function fill(newer, older) {
+        if (newer.type === 'sub') return null;
+        const r = C.clone(newer); let n = 0;
+        r.ans = r.ans || {}; r.notes = r.notes || {};
+        for (const [q, a] of Object.entries(older.ans || {})) {
+          if (r.ans[q] === undefined) { r.ans[q] = C.clone(a); n++; }
+          else if (a && typeof a === 'object' && typeof r.ans[q] === 'object') for (const m of Object.keys(a)) if (!r.ans[q][m]) { r.ans[q][m] = a[m]; n++; }
+        }
+        for (const [key, v] of Object.entries(older.notes || {})) if (v && !r.notes[key]) { r.notes[key] = v; n++; }
+        if (r.kanaat == null && older.kanaat != null) { r.kanaat = older.kanaat; n++; }
+        if (!n) return null;
+        r.at = Math.max(now(), (newer.at || 0) + 1);
+        return r;
       }
       async function buildMine(y) {
         const path = pathOf(y, me), recs = Object.values(mn.recs).filter(r => yKey(r.year) === y), sent = {};
         for (const r of recs) { if (mn.dirty[r.k]) C.prune(st.cfg, r); sent[r.k] = r.at; }
-        const sub = recs.find(r => r.type === 'sub'), A = aud(me, true), B = aud(me, false), up = mn.up[y] || {};
+        const h = recHash(recs), sub = recs.find(r => r.type === 'sub'), A = aud(me, true), B = aud(me, false), up = mn.up[y] || {};
         const body = {
           seq: Math.max(now(), (up.seq || 0) + 1), at: now(), y,
           a: Object.assign({ aud: audHash(A) }, await seal({ recs: recs.filter(r => r.type === 'self'), signedAt: sub && sub.sig ? (sub.signedAt || sub.at || 1) : 0 }, A, path + '|a')),
           b: Object.assign({ aud: audHash(B) }, await seal({ recs: recs.filter(r => r.type !== 'self') }, B, path + '|b')),
         };
-        return { path, body, sent, text: await signFile(path, me, body, keys.s) };
+        return { path, body, sent, h, text: await signFile(path, me, body, keys.s) };
       }
       /* Depodaki kendi dosyamı (başka cihazımdan yazılmış olabilir) elimdekiyle birleştirir. true: depodaki geçersiz, kendi kopyam yeniden yüklenmeli. */
       async function pullMine(y, rejected) {
@@ -605,8 +628,13 @@
         const sk = C.key(y, 'sub', me), rsub = remote[sk], lsub = mn.recs[sk];
         // Başka cihazımda imza atılmış ve bu cihaz bunu bilmiyorduysa, buradaki gönderilmemiş değişiklikler geçersizdir (sunucudaki kuralın aynısı).
         const lockNew = !!(rsub && rsub.sig && !(lsub && lsub.sig) && (!lsub || (rsub.at || 0) > (lsub.at || 0)) && !(reTs(y, me) >= (rsub.signedAt || rsub.at || 1)));
+        const h = recHash(Object.values(remote)), old = !up.h;      // old: güncellemeden sonraki ilk birleştirme (bkz. fill)
         for (const k of Object.keys(remote)) {
           const r = remote[k], l = mn.recs[k];
+          if (old && l && !lockNew && (l.at || 0) !== (r.at || 0)) {
+            const m = (r.at || 0) > (l.at || 0) ? fill(r, l) : fill(l, r);
+            if (m) { mn.recs[k] = m; mn.dirty[k] = 1; continue; }
+          }
           if (!l || (r.at || 0) > (l.at || 0)) { mn.recs[k] = r; delete mn.dirty[k]; }
           else if ((l.at || 0) > (r.at || 0)) { if (lockNew && r.type !== 'sub') { rejected.push(k); mn.recs[k] = r; delete mn.dirty[k]; } else mn.dirty[k] = 1; }
         }
@@ -614,7 +642,7 @@
           const l = mn.recs[k]; if (yKey(l.year) !== y || remote[k]) continue;
           if (lockNew && l.type !== 'sub') { rejected.push(k); delete mn.recs[k]; delete mn.dirty[k]; } else mn.dirty[k] = 1;
         }
-        mn.up[y] = { sha: rs, seq: body.seq, a: body.a.aud, b: body.b.aud };
+        mn.up[y] = { sha: rs, seq: body.seq, a: body.a.aud, b: body.b.aud, h };
         return false;
       }
       /* Bölüm müdürü imzamı kaldırdıysa formlarım yeniden açılır. Yönerge, kaldırılan imzanın zamanını taşır. */
@@ -722,7 +750,7 @@
               if (r.conflict) { conflict = true; break; }
               st.tree[f.path] = r.sha; st.etag = ''; if (force) mn.fixAt[y] = now();
               delete mn.force[y]; delete mn.stale[y];
-              mn.up[y] = { sha: r.sha, seq: f.body.seq, a: f.body.a.aud, b: f.body.b.aud };
+              mn.up[y] = { sha: r.sha, seq: f.body.seq, a: f.body.a.aud, b: f.body.b.aud, h: f.h };
               for (const k of Object.keys(f.sent)) if (mn.recs[k] && mn.recs[k].at === f.sent[k]) delete mn.dirty[k];
             }
             if (!conflict && await syncPay()) conflict = true;                                  // maaş planı (yalnızca kurucu)
