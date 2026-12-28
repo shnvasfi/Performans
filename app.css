@@ -106,18 +106,46 @@ textarea.lnk{font:12.5px/1.4 ui-monospace,Consolas,monospace;word-break:break-al
 .pcard .side{border:0;border-left:1px solid var(--line);background:none;padding:0 14px;color:var(--ink2);font-size:13px;font-weight:600}
 .pcard .side:hover{background:#f3f4f7}
 .pcard .side.del{color:var(--brand)}.pcard .side.del:hover{background:#fdecef}.pcard .side:disabled{opacity:.6}
-/* Kişi hakkındaki diğer değerlendirmeler (öz, yönetici, sorumlu): kartın altında tam genişlikte şerit; her biri ayrı düğme */
-.pcard{flex-wrap:wrap}
-.pcard .selfrow{flex:0 0 100%;display:flex;flex-wrap:wrap;border-top:1px solid var(--line);background:#f6f9ff}
-.selfrow .sr{flex:1 1 auto;min-width:0;display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;padding:8px 14px;border:0;background:none;text-align:left;font-size:13.5px;color:var(--ink2)}
-.selfrow .sr:hover{background:#edf3ff}
-.selfrow.multi .sr{flex:1 1 170px;box-shadow:inset 1px 0 0 #dfe6f5}
-.selfrow .sl{font-weight:650;color:#2452a6}
-.selfrow .sr.down .sl{color:#5b3a9a}.selfrow .sr.me .sl{color:var(--ink)}
-.selfrow .scr{font-size:15px;color:var(--ink)}
-.selfrow .gr{min-width:22px;height:22px;font-size:12px;border-radius:6px}
-.selfrow small{color:var(--mute);font-size:12.5px}
-.selfrow .go{margin-left:auto;font-size:12.5px;font-weight:650;color:#2452a6;white-space:nowrap}
+/* Ana sayfa ekip tablosu: satır = kişi, sütun = değerlendiren (Öz, Sorumlu, Yönetici, Müdür); mavi sütun benim değerlendirmem. --n: sütun sayısı */
+.tm{--tw:clamp(78px,12vw,108px);--pw:52px;background:var(--card);border-radius:var(--r);box-shadow:var(--sh);overflow:hidden;overflow:clip;margin-bottom:8px}
+.tmr{display:grid;grid-template-columns:minmax(0,1fr) repeat(var(--n),var(--tw)) var(--pw);align-items:stretch;border-top:1px solid #e4e7ef}
+.tmh{border-top:0;background:#f4f5f9;min-height:36px;position:sticky;top:var(--toph,54px);z-index:5;box-shadow:0 1px 0 #d8dde9}
+.tmh>span{display:flex;flex-direction:row;align-items:center;justify-content:center;padding:4px 2px;font-size:11px;font-weight:800;letter-spacing:.04em;color:var(--mute)}
+.tmh>.tmn{justify-content:flex-start;padding-left:14px}
+.tmh em{font-style:normal}.tmh em+em{display:none}
+.tmg{padding:7px 14px;font-size:12.5px;font-weight:700;color:var(--ink2);background:#fafbfd;border-top:1px solid #e4e7ef}
+.tmn{display:flex;align-items:center;gap:10px;min-width:0;padding:9px 12px;border:0;background:none;text-align:left}
+.tmc{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:0;padding:6px 3px;border:0;border-left:1px solid #e4e7ef;background:none;text-align:center;font-size:12.5px;color:var(--ink2)}
+.tmv{display:inline-flex;align-items:center;gap:6px}
+.tmc .scr{font-size:15px;color:var(--ink)}
+.tmc .gr{min-width:22px;height:22px;font-size:12px;border-radius:6px}
+.tmc small{font-size:11px;line-height:1.1;color:var(--mute)}
+.tmc .pill{font-size:11.5px;padding:3px 8px}
+.tmc.na{color:#a3abbd}
+.tmc.multi{padding:0;gap:0;justify-content:stretch;align-items:stretch}.tmc.multi>.tmc{flex:1;border-left:0}.tmc.multi>.tmc+.tmc{border-top:1px dashed #e4e7ef}
+.tmc.my{background:#f1f5ff}
+.tmh .tmc.my{background:#e2eafc;color:var(--navy)}
+button.tmn:hover,button.tmc:hover{background:#f8faff}
+button.tmc.my:hover{background:#e6eeff}
+.tmp{border:0;border-left:1px solid #e4e7ef;background:none;font-size:12.5px;font-weight:650;color:var(--ink2)}
+button.tmp:hover{background:#f3f4f7}
+@media (max-width:640px){
+  .tm{--tw:52px}
+  .tmr{grid-template-columns:minmax(0,1fr) repeat(var(--n),var(--tw))}
+  .tmp,.tmn .av{display:none}
+  .tmh em{display:none}.tmh em+em{display:inline}
+  .tmh>.tmn{padding-left:10px}
+  .tmn{padding:8px 6px 8px 10px}
+  .tmn .pinfo b{font-size:13.5px}
+  .tmn .pinfo small{font-size:11.5px}
+  .tmg{padding:6px 10px}
+  .tmc{padding:5px 1px}
+  .tmv{flex-direction:column;gap:2px}
+  .tmc .scr{font-size:13px}
+  .tmc .gr{min-width:20px;height:18px;font-size:11px}
+  .tmc small{font-size:9.5px}
+  .tmc .pill{font-size:10px;padding:2px 4px}
+}
 .pill{font-size:12.5px;font-weight:650;padding:4px 10px;border-radius:99px;background:#eceef4;color:var(--ink2);white-space:nowrap}
 .pill.wip{background:var(--warnbg);color:var(--warn)}.pill.done{background:var(--okbg);color:var(--ok)}
 .tag{display:inline-block;font-size:11.5px;font-weight:650;padding:2px 8px;border-radius:6px;background:#e8eefb;color:#2f5fb3;margin-top:3px}

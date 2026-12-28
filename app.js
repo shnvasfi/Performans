@@ -33,7 +33,7 @@ const GH = window.PDGh ? PDGh.device({ get: k => LS.get(k, null), set: (k, v) =>
 const GH_QUIET = 20000, GH_GAP = 300000, GH_MAX = 360000, GH_POLL = 120000;
 /* Sürüm numarası: her yayında bir artar ve sw.js'teki önbellek adıyla ("pd-v" + aynı sayı) BİRLİKTE değiştirilir. Ekranda "v12" gibi
    görünür; uygulama, yayındaki sw.js'e bakarak daha yeni bir sürüm olup olmadığını kendisi denetler (aşağıda: checkVersion). */
-const VERSION = 18;
+const VERSION = 19;
 const verTxt = () => 'v' + VERSION;
 
 /* ---------- Altyapı ---------- */
@@ -320,6 +320,8 @@ function render(soft) {
   if (V.name === 'sign') initSig();
   if (V.name === 'login' && $('#pin')) $('#pin').focus();
   paintSync();
+  /* Tablo başlığı üst çubuğun hemen altında sabit kalsın (çubuk yüksekliği cihaza göre değişir) */
+  if ($('.top')) document.documentElement.style.setProperty('--toph', $('.top').offsetHeight + 'px');
   if (soft) window.scrollTo(0, y);
 }
 
@@ -459,17 +461,44 @@ function vHome() {
   const me = S.me, ts = tasks(), lock = signed(me.id);
   const sts = ts.map(t => Object.assign({}, t, stat(t.type, t.p.id)));
   const done = sts.filter(x => x.state === 'done').length;
-  // Kişi hakkındaki, görme yetkim olan diğer değerlendirmeler: kartın altında şerit. Yöneticide ekibin kendine verdiği puan;
-  // bölüm müdüründe öz + yönetici (+ sorumlu) puanları yan yana. Dokununca ilgili form salt okunur açılır.
-  const seg = (pid, rf, solo) => '<button class="sr ' + rf.cls + '" data-a="open" data-type="' + rf.rec.type + '" data-id="' + pid + '" data-by="' + rf.rec.by + '" title="' + esc(rf.title) + '">' +
-    '<span class="sl">' + (!solo || !rf.self ? esc(rf.label) : rf.sc.complete ? 'Kendine verdiği puan' : 'Öz değerlendirmesi sürüyor') + '</span>' +
-    (rf.sc.complete
-      ? '<b class="scr">' + fmt(rf.sc.final) + '</b>' + gradeHtml(rf.sc.final) + (rf.self ? '<small>' + (signedAt(pid) ? 'imzaladı' : 'henüz imzalamadı') + '</small>' : '')
-      : '<span class="pill wip">' + rf.sc.answered + ' / ' + rf.sc.total + '</span>' + (solo && rf.sc.final != null ? '<small>şimdilik ' + fmt(rf.sc.final) + '</small>' : '')) +
-    '<span class="go">' + (solo ? 'Formu gör ›' : '›') + '</span></button>';
-  const refRow = pid => {
-    const rfs = refsFor(pid, C.key(year(), 'down', me.id, pid));
-    return rfs.length ? '<div class="selfrow' + (rfs.length > 1 ? ' multi' : '') + '">' + rfs.map(rf => seg(pid, rf, rfs.length === 1)).join('') + '</div>' : '';
+  // Ekibim: satır = kişi, sütun = değerlendiren (Öz, Sorumlu, Yönetici, Müdür); mavi sütun benim değerlendirmem.
+  // Görme yetkim olmayan sütun hiç çizilmez. Hücreye dokununca o form açılır (başkasınınki salt okunur).
+  const teamTable = down => {
+    const mine = roleOf(me), rank = r => (r.evaluates || []).length, rids = down.map(x => x.p.roleId);
+    const seesSelfOf = p => !roleOf(p).noSelf && (isAdmin() || (mine.seesSelf || []).includes(p.roleId));
+    const cols = down.some(x => seesSelfOf(x.p)) ? [{ self: true, label: 'Öz' }] : [];
+    const evals = isAdmin() ? cfg().roles.filter(r => r.id === mine.id || (r.evaluates || []).some(i => rids.includes(i))) : [mine];
+    for (const r of evals.slice().sort((a, b) => rank(a) - rank(b))) cols.push({ role: r, mine: r.id === mine.id, label: shortRole(r).replace(/^Bölüm Müdürü$/, 'Müdür') });
+    const val = s => s.state === 'done' ? '<span class="tmv"><b class="scr">' + fmt(s.sc.final) + '</b>' + gradeHtml(s.sc.final) + '</span>'
+      : s.sc.answered ? '<span class="pill wip" title="Yanıtlanan / toplam madde">' + s.sc.answered + ' / ' + s.sc.total + '</span>' : '';
+    const open = (type, about, by, inner, title, cls) => '<button class="tmc' + (cls || '') + '" data-a="open" data-type="' + type + '" data-id="' + about + '"' + (by ? ' data-by="' + by + '"' : '') + ' title="' + esc(title) + '">' + inner + '</button>';
+    const none = txt => '<span class="tmc na">' + txt + '</span>';
+    const cell = (x, c) => {
+      const p = x.p;
+      if (c.mine) return open('down', p.id, '', val(x) || '<span class="pill">Başla</span>', p.name + ' – değerlendirmem', ' my');
+      if (c.self) {
+        if (!seesSelfOf(p)) return none('–');
+        const v = val(stat('self', p.id, p.id));
+        return v ? open('self', p.id, p.id, v + '<small>' + (signedAt(p.id) ? 'imzaladı' : 'imzalamadı') + '</small>', p.name + ' – öz değerlendirme') : none('Bekliyor');
+      }
+      const raters = cfg().people.filter(u => u.roleId === c.role.id && u.id !== p.id && C.team(cfg(), u).some(q => q.id === p.id));
+      if (!raters.length) return none('–');
+      const got = raters.map(u => ({ u, v: val(stat('down', p.id, u.id)) })).filter(o => o.v);
+      if (!got.length) return none('Bekliyor');
+      // Aynı görevde birden çok değerlendiren varsa her birinin net puanı ayrı ayrı yazılır (ortalama yok)
+      const one = o => open('down', p.id, o.u.id, o.v + (raters.length > 1 ? '<small>' + esc(initials(o.u.name)) + '</small>' : ''), o.u.name + ' (' + c.role.name + ')');
+      return got.length === 1 ? one(got[0]) : '<span class="tmc multi">' + got.map(one).join('') + '</span>';
+    };
+    let h = '<div class="tm" style="--n:' + cols.length + '"><div class="tmr tmh"><span class="tmn">Personel</span>' +
+      cols.map(c => '<span class="tmc' + (c.mine ? ' my' : '') + '"><em>' + esc(upper(c.label)) + '</em><em>' + esc(upper(c.label).slice(0, 3)) + '</em></span>').join('') + '<span class="tmp"></span></div>';
+    for (const r of cfg().roles) {
+      const g = down.filter(x => x.p.roleId === r.id); if (!g.length) continue;
+      h += '<div class="tmg">' + esc(r.name) + '</div>';
+      for (const x of g) h += '<div class="tmr"><button class="tmn" data-a="open" data-type="down" data-id="' + x.p.id + '"><span class="av">' + esc(initials(x.p.name)) + '</span><span class="pinfo"><b>' + esc(x.p.name) + '</b><small>' + esc(x.p.title || r.name) + '</small></span></button>' +
+        cols.map(c => cell(x, c)).join('') +
+        (x.state !== 'new' ? '<button class="tmp" data-a="pdf" data-type="down" data-id="' + x.p.id + '">PDF</button>' : '<span class="tmp"></span>') + '</div>';
+    }
+    return h + '</div>' + (cols.length > 1 ? '<p class="foot" style="text-align:left;margin-top:4px">Mavi sütun sizin değerlendirmeniz. Bir puana dokununca o form açılır.</p>' : '');
   };
   const card = x => {
     let right = x.state === 'done' ? (x.type === 'up' ? '<span class="pill done">Tamamlandı</span>' : '<span class="scr">' + fmt(x.sc.final) + '</span> ' + gradeHtml(x.sc.final))
@@ -477,8 +506,7 @@ function vHome() {
     return '<div class="pcard"><button class="main" data-a="open" data-type="' + x.type + '" data-id="' + x.p.id + '"><span class="av' + (x.type === 'self' ? ' dark' : '') + '">' + esc(initials(x.p.name)) + '</span>' +
       '<span class="pinfo"><b>' + esc(x.type === 'self' ? 'Kendi değerlendirmem' : x.p.name) + '</b><small>' + esc(x.type === 'self' ? 'Kendinizi değerlendirin' : x.p.title || roleOf(x.p).name) + '</small>' +
       '</span><span class="row" style="gap:6px">' + right + '</span></button>' +
-      (x.state !== 'new' && x.type !== 'up' ? '<button class="side" data-a="pdf" data-type="' + x.type + '" data-id="' + x.p.id + '">PDF</button>' : '') +
-      (x.type === 'down' ? refRow(x.p.id) : '') + '</div>';
+      (x.state !== 'new' && x.type !== 'up' ? '<button class="side" data-a="pdf" data-type="' + x.type + '" data-id="' + x.p.id + '">PDF</button>' : '') + '</div>';
   };
   // Çalışan, öz değerlendirmesini kimlerin görebildiğini bilsin (kendi görevi dışındaki yetkili görevler).
   const seers = cfg().roles.filter(r => r.id !== me.roleId && (r.admin || (r.seesSelf || []).includes(me.roleId))).map(r => r.name);
@@ -495,14 +523,7 @@ function vHome() {
   if (PAY && PAY.can()) h += '<div class="pcard"><button class="main" data-a="maas"><span class="av dark">₺</span><span class="pinfo"><b>Maaş ve zam planı</b><small>Yalnız siz görürsünüz</small></span><span class="pill">Aç ›</span></button></div>';
   let n = 1;
   const down = sts.filter(x => x.type === 'down');
-  if (down.length) {
-    h += '<div class="step"><h2><em>' + (n++) + '</em>Ekibimi değerlendir</h2>';
-    for (const r of cfg().roles) {
-      const g = down.filter(x => x.p.roleId === r.id);
-      if (g.length) h += '<div class="grp">' + esc(r.name) + '</div>' + g.map(card).join('');
-    }
-    h += '</div>';
-  }
+  if (down.length) h += '<div class="step"><h2><em>' + (n++) + '</em>Ekibimi değerlendir</h2>' + teamTable(down) + '</div>';
   const self = sts.filter(x => x.type === 'self');          // görevi öz değerlendirme yapmıyorsa (ör. bölüm müdürü) bu adım yoktur
   if (self.length) h += '<div class="step"><h2><em>' + (n++) + '</em>Kendimi değerlendir</h2>' + self.map(card).join('') +
     (seers.length ? '<p class="foot" style="text-align:left;margin-top:4px">Öz değerlendirmenizi ' + esc(seerTxt) + ' görebilir; siz doldururken de görünür.</p>' : '') + '</div>';
@@ -1684,6 +1705,9 @@ setInterval(() => {
   const link = GH ? GH.parseLink(location.hash) : null;
   if (/[#&]g=/.test(location.hash)) { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { } }     // bağlantı adres çubuğunda ve geçmişte kalmasın
   if (http && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
+  // Görünüm dosyası uygulamayla aynı sürümden olsun: tarayıcı eski app.css'i tutmuş olsa bile adresine sürüm eklenince yenisi gelir
+  const css = $('link[rel="stylesheet"]');
+  if (http && css) { const yeni = css.cloneNode(); yeni.href = 'app.css?v=' + VERSION; yeni.onload = () => css.remove(); css.after(yeni); }
   checkVersion();
   if (link) return ghOpenLink(link);
   const ghReady = () => !!GH && GH.accounts().length > 0;

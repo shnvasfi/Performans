@@ -152,8 +152,8 @@ Sonuç harfi: A 90–100 Üstün · B 75–89 Beklenenin Üstünde · C 50–74 
 | Yönetici | Kendi formları, ekibi için doldurduğu formlar ve teknisyen, müşteri temsilcisi, mikro ihracat çalışanlarının öz değerlendirmesi. Sorumlunun öz değerlendirmesini görmez. |
 | Bölüm Müdürü | Her şey |
 
-- Öz değerlendirme, görme yetkisi olanlara **çalışan doldururken de** görünür (imza beklenmez). Ana sayfada kişinin kartında "Kendine verdiği puan" olarak yazar; dokununca formun tamamı salt okunur açılır.
-- **Soru yanındaki küçük etiketler:** Bir kişiyi değerlendirirken, o kişi hakkında görme yetkiniz olan diğer değerlendirmeler her sorunun başlığı yanında görünür. Yönetici, çalışanın kendine verdiği harfi / puanı görür (**Öz**). Bölüm müdürü hem çalışanınkini hem diğer değerlendirenlerinkini görür (**Öz**, **Yönetici**, **Sorumlu**); seçilen ifade de aynı etiketle işaretlenir. Sorumlu ve çalışanlar başkasının verdiğini görmez.
+- Öz değerlendirme, görme yetkisi olanlara **çalışan doldururken de** görünür (imza beklenmez). Ana sayfadaki ekip tablosunda **Öz** sütununda puan olarak yazar; dokununca formun tamamı salt okunur açılır.
+- **Tablo görünümü:** Ana sayfada her satır bir kişi, sütunlar **Öz · Sorumlu · Yönetici · Müdür**; mavi sütun sizin değerlendirmenizdir. Formun içinde de her maddede aynı sütunlar vardır ve her şıkta o harfi kimin verdiği görünür. Yalnız görme yetkiniz olan sütunlar çıkar: yönetici, çalışanın kendine verdiğini (**Öz**) görür; bölüm müdürü hepsini görür. Varsayılan ayarda sorumlu ve çalışanlar başkasının verdiğini görmez.
 - Kısa formları ("değerlendireni değerlendir": yönetici, otomasyon sorumlusu ve bölüm müdürü için doldurulanlar) yalnızca bölüm müdürü görür.
 - Bu yetkiler **Yönetim › Görevler** ekranından değiştirilir.
 
