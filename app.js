@@ -33,7 +33,7 @@ const GH = window.PDGh ? PDGh.device({ get: k => LS.get(k, null), set: (k, v) =>
 const GH_QUIET = 20000, GH_GAP = 300000, GH_MAX = 360000, GH_POLL = 120000;
 /* Sürüm numarası: her yayında bir artar ve sw.js'teki önbellek adıyla ("pd-v" + aynı sayı) BİRLİKTE değiştirilir. Ekranda "v12" gibi
    görünür; uygulama, yayındaki sw.js'e bakarak daha yeni bir sürüm olup olmadığını kendisi denetler (aşağıda: checkVersion). */
-const VERSION = 17;
+const VERSION = 18;
 const verTxt = () => 'v' + VERSION;
 
 /* ---------- Altyapı ---------- */
@@ -260,7 +260,7 @@ function refsFor(aboutId, exceptKey) {
     if (!sc.answered) continue;
     const by = person(r.by) || { id: r.by, name: '?' }, role = roleOf(by), self = r.type === 'self', mine = !self && r.by === S.me.id;
     out.push({
-      rec: r, sc, self, mine, by, ord: self ? -1 : cfg().roles.indexOf(role), cls: self ? 'self' : mine ? 'me' : 'down',
+      rec: r, sc, self, mine, by, ord: self ? -1 : (role.evaluates || []).length, cls: self ? 'self' : mine ? 'me' : 'down',
       label: self ? 'Öz' : mine ? 'Siz' : shortRole(role), title: self ? p.name + ' – öz değerlendirme' : by.name + ' (' + (role.name || 'değerlendiren') + ')',
     });
   }
@@ -537,6 +537,30 @@ function refChip(rf, it, gor) {
   else { val = '<b class="' + r.letter + '">' + r.letter + '</b>'; tip = r.letter + ' – ' + (st().levels[r.letter] || '') + (r.letters.some(l => l !== r.letter) ? ' (maddeler: ' + r.letters.join(' · ') + ')' : ''); }
   return '<span class="rf ' + rf.cls + '" title="' + esc(rf.title + ': ' + tip) + '"><i>' + esc(rf.label) + '</i>' + val + '</span>';
 }
+/* Madde tablosunun sütunları: açık olan form (now: seçim bu sütuna yapılır) ile aynı kişiyi değerlendirip kayıtlarını
+   görebildiğim diğerleri. Sıra: Öz, Sorumlu, Yönetici, Müdür (daha az görevi değerlendiren önce gelir).
+   Bölüm müdürü her şeyi gördüğü için henüz değerlendirmemiş olanların sütunu da boş olarak durur. */
+function columnsFor(c) {
+  const col = (by, self, rec, now) => {
+    const role = roleOf(by);
+    return { by, self, rec, now, ord: self ? -1 : (role.evaluates || []).length, label: self ? 'Öz' : shortRole(role).replace(/^Bölüm Müdürü$/, 'Müdür'),
+      title: self ? c.about.name + ' – öz değerlendirme' : by.name + ' (' + (role.name || 'değerlendiren') + ')' };
+  };
+  const out = [col(person(c.by) || S.me, V.type === 'self', c.rec, true)];
+  if (V.type === 'up') out[0].label = 'Seçim';
+  else {
+    for (const rf of c.refs) out.push(col(rf.by, rf.self, rf.rec, false));
+    if (isAdmin()) {
+      const has = (self, id) => out.some(x => x.self === self && (self || x.by.id === id));
+      if (!has(true) && !roleOf(c.about).noSelf) out.push(col(c.about, true, null, false));
+      for (const u of cfg().people) if (u.id !== V.about && !has(false, u.id) && C.team(cfg(), u).some(p => p.id === V.about)) out.push(col(u, false, null, false));
+    }
+  }
+  out.sort((a, b) => a.ord - b.ord || String(a.by.name).localeCompare(String(b.by.name), 'tr'));
+  const twin = out.map(x => !x.self && out.some(y => y !== x && !y.self && y.label === x.label));   // aynı görevden iki değerlendiren
+  out.forEach((x, i) => { x.short = twin[i] ? initials(x.by.name) : upper(x.label).slice(0, 3); if (twin[i]) x.label += ' ' + initials(x.by.name); });
+  return out;
+}
 function vEval() {
   const c = evalCtx(), f = c.form, rec = c.rec, lv = st().levels;
   if (!f) return topbar('Form bulunamadı', '', 'home') + '<div class="wrap"><div class="note">Bu görev için tanımlı bir değerlendirme formu yok. Yönetim › Görevler ekranından form atayın.</div></div>';
@@ -558,8 +582,9 @@ function vEval() {
     h += '<div class="note ok refsum"><b>Karşılaştırma:</b> ' + c.refs.map(rf => '<span class="rsi"><span class="rf ' + rf.cls + '"><i>' + esc(rf.label) + '</i></span>' + esc(rf.self ? 'kendine verdiği puan' : rf.mine ? 'sizin değerlendirmeniz' : rf.by.name) + ': ' +
       (rf.sc.complete ? '<b>' + fmt(rf.sc.final) + '</b>' + gradeHtml(rf.sc.final) + (rf.self && !signedAt(V.about) ? '<small>(henüz imzalamadı, değiştirebilir)</small>' : '')
         : '<small>sürüyor, ' + rf.sc.answered + ' / ' + rf.sc.total + ' madde' + (rf.sc.final == null ? '' : ' · şimdilik ' + fmt(rf.sc.final)) + '</small>') + '</span>').join('') +
-      '<div class="rsh">Her sorunun başlığı yanındaki küçük etiket, o kişinin o soruya verdiği harfi / puanı gösterir; seçtiği ifade de aynı etiketle işaretlidir.</div></div>';
+      '<div class="rsh">Her ifadenin sağındaki sütunlarda kimin neyi seçtiği görünür; mavi sütun ' + (c.ro ? 'açık olan formdur' : 'sizin seçiminizdir') + '.</div></div>';
   }
+  const cols = columnsFor(c);
   let qn = 0, ri = 0, gi = 0;
   for (const sec of f.sections) {
     const gor = isGor(f, sec);
@@ -567,16 +592,20 @@ function vEval() {
     h += '<section class="sec' + (gor ? ' sub' : '') + '"><div class="sech"><h2>' + esc(!hr ? sec.title : gor ? (++gi) + '. ' + sec.title : (ROMAN[ri++] || '') + ' · ' + sec.title) + '</h2><small id="ss-' + sec.id + '"></small></div>';
     for (const it of sec.items) {
       qn++;
-      const ms = mds(it), a = ansOf(rec, it, gor), ra = c.refs.map(rf => ansOf(rf.rec, it, gor));
-      const chips = c.refs.map(rf => refChip(rf, it, gor)).join('');
+      const ms = mds(it), a = ansOf(rec, it, gor), ra = cols.map(col => col.now ? a : ansOf(col.rec, it, gor));
+      const chips = ms.length > 1 ? c.refs.map(rf => refChip(rf, it, gor)).join('') : '';   // tek maddeli soruda tablo zaten gösteriyor
       h += '<div class="q' + (ms.every(m => a[m.id]) ? ' ans' : '') + '" id="q-' + it.id + '"><div class="qh"><span class="qn">' + qn + '</span><div class="qt"><div class="qtl"><h3>' + esc(it.t) + '</h3>' + (chips ? '<span class="refs">' + chips + '</span>' : '') + '</div><p>' + esc(it.q) + '</p></div>' +
         '<div class="qr"><span class="qs" id="qs-' + it.id + '"></span>' + (hr && !gor ? '<small class="qw" title="İK formundaki ağırlık (A)">ağırlık ' + fnum(+it.w || 1) + '</small>' : '') + '</div></div>';
       ms.forEach((m, k) => {
-        const nm = mName(it, m, k), cur = a[m.id];
-        const tags = v => c.refs.map((rf, i) => ra[i][m.id] === v ? '<span class="stag ' + rf.cls + '">' + esc(rf.label) + '</span>' : '').join('');
-        h += '<div class="mb" data-m="' + esc(m.id) + '">' + (nm ? '<div class="mh"><span class="mc">' + (gor ? ptChip(cur) : grChip(cur)) + '</span><b>' + esc(nm) + '</b></div>' : '') + '<div class="opts">' +
-          LTR.map(L => { const tg = tags(L); return '<button class="opt ' + L + (cur === L ? ' sel' : '') + (tg ? ' sf' : '') + '" data-a="pick" data-q="' + it.id + '" data-m="' + esc(m.id) + '" data-v="' + L + '" data-lv="' + esc(gor ? C.PTS[L] + ' puan' : lv[L]) + '"' + (c.ro ? ' disabled' : '') + '><span class="ltr">' + (gor ? C.PTS[L] : L) + '</span><span class="otx">' + esc(mText(m, L)) + (tg ? ' ' + tg : '') + '</span></button>'; }).join('') +
-          (gor ? '<div class="half"><span>Ara puan</span>' + HALF.map(H => { const tg = tags(H); return '<button class="hb ' + H[0] + (cur === H ? ' sel' : '') + (tg ? ' sf' : '') + '" data-a="pick" data-q="' + it.id + '" data-m="' + esc(m.id) + '" data-v="' + H + '" title="' + C.PTS[H[0]] + ' ile ' + C.PTS[H[1]] + ' puanlık ifadelerin arası"' + (c.ro ? ' disabled' : '') + '>' + fnum(C.PTS[H]) + tg + '</button>'; }).join('') + '</div>' : '') +
+        const nm = mName(it, m, k), cur = a[m.id], vals = ra.map(x => x[m.id]);
+        const mark = v => '<i class="' + v[0] + '">' + (gor ? fnum(C.PTS[v]) : v) + '</i>';
+        const cells = fn => cols.map((col, i) => '<span class="mtd' + (col.now ? ' my' : '') + '">' + fn(col, vals[i]) + '</span>').join('');   // satırın sağındaki sütunlar
+        h += '<div class="mb" data-m="' + esc(m.id) + '" style="--n:' + cols.length + '"><div class="mth"><b>' + esc(nm) + '</b>' +
+          cols.map(col => '<span class="mtd' + (col.now ? ' my' : '') + '" title="' + esc(col.title) + '"><em>' + esc(upper(col.label)) + '</em><em>' + esc(col.short) + '</em></span>').join('') + '</div><div class="opts">' +
+          LTR.map(L => '<button class="opt ' + L + (cur === L ? ' sel' : '') + '" data-a="pick" data-q="' + it.id + '" data-m="' + esc(m.id) + '" data-v="' + L + '"' + (c.ro ? ' disabled' : '') + '><span class="ltr">' + (gor ? C.PTS[L] : L) + '</span><span class="otx">' + esc(mText(m, L)) + '</span>' +
+            cells((col, v) => col.now || v === L ? mark(L) : '') + '</button>').join('') +
+          (gor ? '<div class="half"><span class="ltr">½</span><span class="hbs"><small>Ara puan</small>' + HALF.map(H => '<button class="hb ' + H[0] + (cur === H ? ' sel' : '') + '" data-a="pick" data-q="' + it.id + '" data-m="' + esc(m.id) + '" data-v="' + H + '" title="' + C.PTS[H[0]] + ' ile ' + C.PTS[H[1]] + ' puanlık ifadelerin arası"' + (c.ro ? ' disabled' : '') + '>' + fnum(C.PTS[H]) + '</button>').join('') + '</span>' +
+            cells((col, v) => HALF.includes(v) ? mark(v) : '') + '</div>' : '') +
           '</div></div>';
       });
       h += '</div>';
@@ -1320,7 +1349,7 @@ const A = {
     putRec(rec);
     const card = $('#q-' + it.id), mb = el.closest('.mb'), done = ms.every(m => a[m.id]);
     $$('.opt,.hb', mb).forEach(b => b.classList.toggle('sel', b.dataset.v === a[mid]));
-    const mc = $('.mc', mb); if (mc) mc.innerHTML = gor ? ptChip(a[mid]) : grChip(a[mid]);
+    const hc = $('.half .mtd.my', mb); if (hc) hc.innerHTML = HALF.includes(a[mid]) ? '<i class="' + a[mid][0] + '">' + fnum(C.PTS[a[mid]]) + '</i>' : '';
     card.classList.toggle('ans', done);
     paintEval();
     // sorunun son maddesi de yanıtlanınca sıradaki tamamlanmamış soruya geç
