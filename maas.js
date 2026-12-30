@@ -140,10 +140,13 @@
 
     function view() {
       load();
-      const y = yr(), t = tab(), y1 = +y + 1, ppl = people();
-      let h = X.topbar('Maaş ve zam planı', 'Yalnız siz görürsünüz · ' + X.verTxt(), 'home') + '<div class="wrap wide xl pay">';
-      h += '<div class="payhead"><button class="btn ghost sm" data-a="payyear" data-d="-1" aria-label="Önceki yıl">‹</button><h1>' + esc(y) + ' → ' + y1 + '</h1><button class="btn ghost sm" data-a="payyear" data-d="1" aria-label="Sonraki yıl">›</button><span class="sp"></span>' +
+      const y = yr(), t = tab(), y1 = +y + 1, all = people();
+      // Gizlenen kişinin satırı çizilmez; biri gizliyken toplamlar ve tablolar da kapanır (yoksa gizlenenin rakamı hesaplanabilir)
+      const ppl = X.hidden ? all.filter(p => !X.hidden(p.id)) : all, some = ppl.length < all.length;
+      let h = X.topbar('Maaş ve zam planı', 'Yalnız siz görürsünüz · ' + X.verTxt(), 'home') + '<div class="wrap wide xl pay' + (some ? ' filtered' : '') + '">';
+      h += '<div class="payhead"><button class="btn ghost sm" data-a="payyear" data-d="-1" aria-label="Önceki yıl">‹</button><h1>' + esc(y) + ' → ' + y1 + '</h1><button class="btn ghost sm" data-a="payyear" data-d="1" aria-label="Sonraki yıl">›</button><span class="sp"></span>' + (X.viewBtn ? X.viewBtn() : '') +
         '<button class="btn ghost sm" data-a="paycsv">Excel (CSV)</button><button class="btn ghost sm" data-a="payprint">Yazdır / PDF</button><button class="btn ghost sm" data-a="paybackup">Yedek al</button><button class="btn ghost sm" data-a="payrestore">Dosyadan yükle</button></div>';
+      if (some) h += '<p class="paynote">Gizli kişi olduğu için toplamlar, zam tablosu ve ayarlar kapalı.</p>';
       h += '<div class="paykpi" id="payKpi"></div>';
       h += '<div class="paycard"><div class="payctl"><label>Firma zam oranı (%)' + inp('t', 'Firma zam oranı') + '</label>' +
         '<label>Hedef yöntemi<select data-pay="m"><option value="0">Bütçe artışı</option><option value="1">Kişi ortalaması</option></select></label>' +
@@ -151,18 +154,18 @@
         '<label class="chk" id="payFitL"><input type="checkbox" data-pay="fit"> Performans dağılımını bütçeye sığdır</label></div>' +
         '<div class="paybud" id="payBud"></div><div class="paymeter"><i id="payBar"></i></div><p class="paynote" id="payNote"></p></div>';
       h += '<details class="paycard" open><summary>Zam oranları tablosu</summary><div id="payBands"></div><p class="paynote">Siyah satır firma zam oranıdır. Siyah satırda oranı ya da puanı değiştirirseniz diğer satırlar aynı oranda kendiliğinden hesaplanır; her satır ayrıca da değiştirilebilir. En düşük puanın altındakine zam hesaplanmaz (“inceleme”).</p></details>';
-      h += '<div class="seg">' + TABS.map(([k, n]) => '<button class="' + (k === t ? 'on' : '') + '" data-a="paytab" data-k="' + k + '">' + n + '</button>').join('') + '</div><p class="paynote">' + HINT[t] + '</p>';
+      h += '<div class="seg">' + TABS.map(([k, n]) => '<button class="' + (k === t ? 'on' : '') + '" data-a="paytab" data-k="' + k + '">' + n + '</button>').join('') + '</div>' + (some ? '' : '<p class="paynote">' + HINT[t] + '</p>');
       h += '<div class="tblw"><table class="t payt"><thead><tr><th>Personel</th><th>Puanım</th><th>' + esc(y) + ' maaşı (₺)</th><th>Zam (%)</th><th>Zam (₺)</th><th>' + y1 + ' maaşı (₺)</th><th>Firma oranına göre</th></tr></thead><tbody>';
       let role = null;
       for (const p of ppl) {
         if (p.roleId !== role) { role = p.roleId; h += '<tr class="grpr"><td colspan="7">' + esc(X.roleOf(p).name) + '</td></tr>'; }
-        h += '<tr data-pid="' + esc(p.id) + '"><td class="pn"><button class="link" data-a="payperson" data-id="' + esc(p.id) + '" title="Maaş geçmişi">' + esc(p.name) + '</button></td>' +
+        h += '<tr data-pid="' + esc(p.id) + '" data-person="' + esc(p.id) + '"><td class="pn"><button class="link" data-a="payperson" data-id="' + esc(p.id) + '" title="Maaş geçmişi">' + esc(p.name) + '</button></td>' +
           '<td class="psc" data-l="Puanım"><div>' + inp('s', p.name + ' puanı') + '<span class="pgr"></span></div><small></small></td>' +
           '<td data-l="' + esc(y) + ' maaşı (₺)">' + inp('a', p.name + ' maaşı') + '<small class="pc"></small></td>' +
           '<td data-l="Zam (%)">' + inp('p', p.name + ' zam yüzdesi') + '<small class="pm"></small></td><td class="num pz" data-l="Zam (₺)"></td>' +
           '<td data-l="' + y1 + ' maaşı (₺)">' + inp('b', p.name + ' yeni maaşı') + '</td><td class="pd" data-l="Firma oranına göre"></td></tr>';
       }
-      if (!ppl.length) h += '<tr><td colspan="7">Henüz personel yok. Yönetim › Personel’den ekleyin.</td></tr>';
+      if (!ppl.length) h += '<tr><td colspan="7">' + (some ? 'Herkes gizli. “Görünüm”den kimlerin görüneceğini seçin.' : 'Henüz personel yok. Yönetim › Personel’den ekleyin.') + '</td></tr>';
       h += '</tbody></table></div><div class="payfin" id="payFin"></div>';
       h += '<div class="paycard"><h3>Senaryoların karşılaştırması</h3><div class="tblw"><table class="t" id="payCmp"></table></div></div>';
       h += '<p class="foot">Maaşların hepsini aynı türde (net ya da brüt) girin. Yıllık fark 12 eşit ay varsayar; vergi ve işveren maliyeti hesaplanmaz.<br>' +

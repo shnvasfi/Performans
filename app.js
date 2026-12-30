@@ -33,7 +33,7 @@ const GH = window.PDGh ? PDGh.device({ get: k => LS.get(k, null), set: (k, v) =>
 const GH_QUIET = 20000, GH_GAP = 300000, GH_MAX = 360000, GH_POLL = 120000;
 /* Sürüm numarası: her yayında bir artar ve sw.js'teki önbellek adıyla ("pd-v" + aynı sayı) BİRLİKTE değiştirilir. Ekranda "v12" gibi
    görünür; uygulama, yayındaki sw.js'e bakarak daha yeni bir sürüm olup olmadığını kendisi denetler (aşağıda: checkVersion). */
-const VERSION = 23;
+const VERSION = 24;
 const verTxt = () => 'v' + VERSION;
 
 /* ---------- Altyapı ---------- */
@@ -303,6 +303,61 @@ const showBar = keys => {
   const m = new Map(keys.filter(x => x[0]));
   return m.size ? '<div class="showbar"><b>Göster:</b>' + [...m].sort((a, b) => rank(a[0]) - rank(b[0])).map(([k, l]) => showBox(k, esc(l))).join('') + '</div>' : '';
 };
+/* Sunumda ya da personelle birlikte bakarken: gizlenen kişi listelerde, Genel bakış'ta, kişi sayfalarında ve maaş ekranında görünmez
+   (veri silinmez, hesaplar değişmez). Maaş kartı ana sayfada yalnız işaretlenirse durur. Seçimler bu cihazda saklanır. */
+const hidKey = () => 'pd_kisi_gizli_' + S.me.id, cardKey = () => 'pd_maas_kart_' + S.me.id;
+const isHidden = id => LS.get(hidKey(), []).includes(id);
+const setHidden = ids => LS.set(hidKey(), ids);
+/* Listelerimde adı geçen kişiler: müdürde (kendisi dışında) herkes, diğerlerinde değerlendirdikleri. Görev sırasıyla. */
+const listPeople = () => {
+  const mine = new Set(tasks().filter(t => t.type === 'down').map(t => t.p.id)), order = cfg().roles.map(r => r.id);
+  return cfg().people.filter(p => p.active !== false && p.id !== S.me.id && (isAdmin() || mine.has(p.id))).sort((a, b) => order.indexOf(a.roleId) - order.indexOf(b.roleId));
+};
+const viewBtn = () => {
+  const n = listPeople().filter(p => isHidden(p.id)).length;
+  return '<button class="viewbtn" data-a="viewbox" title="Kimlerin ve nelerin görüneceğini seçin">👁 Görünüm' + (n ? ' <b>' + n + ' gizli</b>' : '') + '</button>';
+};
+function viewBox() {
+  const ppl = listPeople(), box = (attr, on, label) => '<label class="vbp"><input type="checkbox" ' + attr + (on ? ' checked' : '') + '>' + label + '</label>';
+  let h = '<h3>Ekranda neler görünsün?</h3><p>İşaretsizler gizlenir; hiçbir şey silinmez.</p><div class="row"><button class="btn ghost sm" data-a="viewall">Hepsini göster</button><button class="btn ghost sm" data-a="viewnone">Hepsini gizle</button></div>';
+  for (const r of cfg().roles) {
+    const g = ppl.filter(p => p.roleId === r.id);
+    if (g.length) h += '<div class="vbg">' + esc(r.name) + '</div>' + g.map(p => box('data-vp="' + esc(p.id) + '"', !isHidden(p.id), esc(p.name))).join('');
+  }
+  const cols = [];
+  if (ppl.some(p => !roleOf(p).noSelf && (isAdmin() || (roleOf(S.me).seesSelf || []).includes(p.roleId)))) cols.push(['self', 'Öz']);
+  if (isAdmin()) for (const r of cfg().roles.slice().sort((a, b) => (a.evaluates || []).length - (b.evaluates || []).length))
+    if (r.id !== S.me.roleId && (r.evaluates || []).some(i => ppl.some(p => p.roleId === i))) cols.push([r.id, shortRole(r)]);
+  if (cols.length) h += '<div class="vbg">Puan sütunları</div>' + cols.map(([k, l]) => box('data-show="' + esc(k) + '"', shown(k), esc(l))).join('');
+  if (PAY && PAY.can()) h += '<div class="vbg">Maaş</div>' + box('data-vm', LS.get(cardKey(), false), 'Maaş ve zam planı ana sayfada görünsün');
+  modal(h + '<div class="row" style="margin-top:14px"><span class="sp"></span><button class="btn red" data-a="close">Tamam</button></div>');
+}
+/* Sağ tık (tablette uzun basma): kişinin üstünde “gizle / yalnız o görünsün”, boş yerde “gizlileri göster / kimler görünsün”. */
+const closeCtx = () => { const m = $('#ctx'); if (m) m.remove(); };
+function ctxMenu(x, y, items) {
+  closeCtx();
+  const m = document.createElement('div'); m.id = 'ctx';
+  m.innerHTML = items.map((it, i) => '<button data-i="' + i + '">' + esc(it[0]) + '</button>').join('');
+  m.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; closeCtx(); items[+b.dataset.i][1](); });
+  document.body.appendChild(m);
+  const r = m.getBoundingClientRect();
+  m.style.left = Math.max(8, Math.min(x, innerWidth - r.width - 8)) + 'px';
+  m.style.top = Math.max(8, Math.min(y, innerHeight - r.height - 8)) + 'px';
+}
+function onContext(e) {
+  closeCtx();
+  if (!S || !(V.name === 'home' || V.name === 'maas' || V.name === 'person' || (V.name === 'admin' && V.tab === 'ozet'))) return;
+  if (e.target.closest('input,textarea,select,#modal,#ask')) return;
+  const ppl = listPeople(); if (!ppl.length) return;
+  const row = e.target.closest('[data-person]'), p = row && ppl.find(q => q.id === row.dataset.person);
+  if (!p && String(getSelection())) return;                     // seçili yazıyı kopyalamak isteyen tarayıcının menüsünü görsün
+  const set = ids => { setHidden(ids); render(true); }, hid = LS.get(hidKey(), []), n = ppl.filter(q => hid.includes(q.id)).length, items = [];
+  if (p) items.push(['Gizle: ' + p.name, () => set(hid.concat(p.id))], ['Yalnız ' + p.name + ' görünsün', () => set(ppl.filter(q => q.id !== p.id).map(q => q.id))]);
+  else if (e.target.closest('[data-maascard]')) items.push(['Maaş kartını gizle', () => { LS.set(cardKey(), false); render(true); }]);
+  if (n) items.push(['Gizlileri göster (' + n + ')', () => set([])]);
+  items.push(['Kimler görünsün…', viewBox]);
+  e.preventDefault(); ctxMenu(e.clientX, e.clientY, items);
+}
 /* Firma logosu (vektör). Yönetim › Ayarlar'dan başka bir logo yüklenmediği sürece her yerde bu kullanılır:
    açılış sayfası, üst şerit, PDF çıktıları. (Aynı çizim icon.svg içinde uygulama simgesi olarak da durur.) */
 const LOGO_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="266" height="143" viewBox="12 10 133 71.5"><path fill="#DB0032" d="M13.62 19.51H22.35L71.09 59.2Q78.45 65.19 85.81 59.2L134.55 19.51H143.28L88.05 69.87Q87.05 70.8 87.65 72C88.05 73.3 91.45 74.3 98.05 76.9Q98.4 77 98.45 77.4L98.6 79.75H58.3L58.45 77.4Q58.5 77 58.85 76.9C65.45 74.3 68.85 73.3 69.25 72Q69.85 70.8 68.85 69.87Z"/><path fill="#002E6D" d="M44.7 34.25H112.2L84.93 56.6Q78.45 61.91 71.97 56.6Z"/><path fill="#DB0032" fill-rule="evenodd" d="M38.1 19.3H42.4L44.5 23.4L46.6 19.3H50.9L46.5 26.9V31.5H42.5V26.9ZM53.1 19.3H57V31.5H53.1ZM60.3 19.3H64.2V28.8H69.7V31.5H60.3ZM71 19.3H76.3L78 26.8L79.7 19.3H85V31.5H81.45V25.1L79.9 31.5H76.1L74.55 25.1V31.5H71ZM91.6 19.3H95.9L100.3 31.5H96.1L95.6 29.7H91.9L91.3 31.5H87.1ZM93.75 22.8L92.3 27.3H95.2ZM102.5 19.3H113V22L107.3 28.8H113.2V31.5H102.3V28.8L108 22H102.5Z"/><circle cx="116.95" cy="15.3" r="2.7" fill="none" stroke="#DB0032" stroke-width=".9"/><path d="M115.95 17V13.65H117.1Q118.05 13.65 118.05 14.5Q118.05 15.35 117.1 15.35H115.95M117.05 15.35L118.2 17" fill="none" stroke="#DB0032" stroke-width=".62"/></svg>';
@@ -519,17 +574,19 @@ function vHome() {
       return got.length === 1 ? one(got[0]) : '<span class="tmc multi">' + got.map(one).join('') + '</span>';
     };
     const lab = c => '<em>' + esc(upper(c.label)) + '</em><em>' + esc(upper(c.label).slice(0, 3)) + '</em>';
+    const vis = down.filter(x => !isHidden(x.p.id));
     let h = '<div class="tm' + (sh ? ' sh' : '') + '" style="--n:' + cols.length + '"><div class="tmr tmh"><span class="tmn">Personel</span>' +
       cols.map(c => c.mine ? '<span class="tmc my">' + lab(c) + '</span>' : '<span class="tmc' + (shown(keyOf(c)) ? '' : ' off') + '">' + showBox(keyOf(c), lab(c)) + '</span>').join('') +
       '<span class="tmp"></span>' + (sh ? '<span class="tms"><em>PAYLAŞ</em><em>↗</em></span>' : '') + '</div>';
     for (const r of cfg().roles) {
-      const g = down.filter(x => x.p.roleId === r.id); if (!g.length) continue;
+      const g = vis.filter(x => x.p.roleId === r.id); if (!g.length) continue;
       h += '<div class="tmg">' + esc(r.name) + '</div>';
-      for (const x of g) h += '<div class="tmr"><button class="tmn" data-a="open" data-type="down" data-id="' + x.p.id + '"><span class="av">' + esc(initials(x.p.name)) + '</span><span class="pinfo"><b>' + esc(x.p.name) + '</b><small>' + esc(x.p.title || r.name) + '</small></span></button>' +
+      for (const x of g) h += '<div class="tmr" data-person="' + x.p.id + '"><button class="tmn" data-a="open" data-type="down" data-id="' + x.p.id + '"><span class="av">' + esc(initials(x.p.name)) + '</span><span class="pinfo"><b>' + esc(x.p.name) + '</b><small>' + esc(x.p.title || r.name) + '</small></span></button>' +
         cols.map(c => cell(x, c)).join('') +
         (x.state !== 'new' ? '<button class="tmp" data-a="pdf" data-type="down" data-id="' + x.p.id + '">PDF</button>' : '<span class="tmp"></span>') + (sh ? shareCell(x) : '') + '</div>';
     }
-    return h + '</div>' + (cols.length > 1 ? '<p class="foot" style="text-align:left;margin-top:4px">Mavi sütun sizin değerlendirmeniz. Bir puana dokununca o form açılır. Başlıktaki tiki kaldırırsanız o puanlar gizlenir.' + (sh ? ' “Paylaş” dediğiniz kişi, sizin onun için yaptığınız değerlendirmeyi görebilir.' : '') + '</p>' : '');
+    if (!vis.length) h += '<div class="tmg">Herkes gizli. “Görünüm”den kimlerin görüneceğini seçin.</div>';
+    return h + '</div>' + (cols.length > 1 ? '<p class="foot" style="text-align:left;margin-top:4px">Mavi sütun sizin değerlendirmeniz. Bir puana dokununca o form açılır. Başlıktaki tiki kaldırırsanız o puanlar, kişinin satırına sağ tıklayıp gizlerseniz o kişi görünmez.' + (sh ?' “Paylaş” dediğiniz kişi, sizin onun için yaptığınız değerlendirmeyi görebilir.' : '') + '</p>' : '');
   };
   const card = x => {
     let right = x.state === 'done' ? (x.type === 'up' ? '<span class="pill done">Tamamlandı</span>' : '<span class="scr">' + fmt(x.sc.final) + '</span> ' + gradeHtml(x.sc.final))
@@ -544,7 +601,7 @@ function vHome() {
   const seerTxt = seers.length > 1 ? seers.slice(0, -1).join(', ') + ' ve ' + seers[seers.length - 1] : seers[0];
   let h = topbar(st().appTitle, st().company + ' · ' + year() + ' · ' + verTxt(), null,
     (isAdmin() ? '<button class="tbtn" data-a="admin">Yönetim</button>' : '') + '<button class="tbtn" data-a="menu">☰</button>');
-  h += '<div class="wrap"><div class="hello"><div class="ring" style="--p:' + (ts.length ? done / ts.length * 100 : 0) + '"><span>' + done + '/' + ts.length + '</span></div><div><h1>Merhaba, ' + esc(me.name.split(' ')[0]) + '</h1><p>' + esc(me.title || roleOf(me).name) + ' · ' + year() + ' performans değerlendirmesi</p></div></div>';
+  h += '<div class="wrap"><div class="hello"><div class="ring" style="--p:' + (ts.length ? done / ts.length * 100 : 0) + '"><span>' + done + '/' + ts.length + '</span></div><div><h1>Merhaba, ' + esc(me.name.split(' ')[0]) + '</h1><p>' + esc(me.title || roleOf(me).name) + ' · ' + year() + ' performans değerlendirmesi</p></div>' + (listPeople().length || (PAY && PAY.can()) ? viewBtn() : '') + '</div>';
   if (MODE === 'gh') {
     if (SYNCERR && !SOFT) h += '<div class="note"><b>Eşitlenemedi.</b> ' + esc(SYNCERR) + ' Yaptığınız değişiklikler bu cihazda saklanıyor; sorun giderilince kendiliğinden gönderilir.</div>';
     else if (S.gh && S.gh.root && cfg().people.some(p => p.active && p.id !== me.id && !p.hasPin)) h += '<div class="note info"><b>Sıradaki adım:</b> personelinizin uygulamaya girebilmesi için kişisel bağlantılarını üretip gönderin. <button class="link" data-a="topersonel">Yönetim › Personel’i aç</button></div>';
@@ -557,7 +614,7 @@ function vHome() {
     const sc = C.score(f, r, st()), at = 'data-type="down" data-id="' + me.id + '" data-by="' + r.by + '"';
     h += '<div class="pcard shared"><button class="main" data-a="open" ' + at + '><span class="av dark">★</span><span class="pinfo"><b>Bölüm müdürünüzün değerlendirmesi</b><small>Sizinle ' + fdate(z.at) + ' tarihinde paylaşıldı</small></span><span class="row" style="gap:6px"><span class="scr">' + fmt(sc.final) + '</span> ' + gradeHtml(sc.final) + '</span></button><button class="side" data-a="pdf" ' + at + '>PDF</button></div>';
   }
-  if (PAY && PAY.can()) h += '<div class="pcard"><button class="main" data-a="maas"><span class="av dark">₺</span><span class="pinfo"><b>Maaş ve zam planı</b><small>Yalnız siz görürsünüz</small></span><span class="pill">Aç ›</span></button></div>';
+  if (PAY && PAY.can() && LS.get(cardKey(), false)) h += '<div class="pcard" data-maascard><button class="main" data-a="maas"><span class="av dark">₺</span><span class="pinfo"><b>Maaş ve zam planı</b><small>Yalnız siz görürsünüz</small></span><span class="pill">Aç ›</span></button></div>';
   let n = 1;
   const down = sts.filter(x => x.type === 'down');
   if (down.length) h += '<div class="step"><h2><em>' + (n++) + '</em>Ekibimi değerlendir</h2>' + teamTable(down) + '</div>';
@@ -918,10 +975,10 @@ const ozScore = x => { const r = S.recs[C.key(year(), x.type, x.by, x.about)]; r
    Birden çok kişi (ör. yöneticinin ekibine verdikleri, ekibin bölüm müdürüne verdikleri) → ORTALAMA ALINMAZ: her kişinin net puanı
    adıyla alt alta yazılır (got: adlar puanı verenlerdir; değilse puanı alanlar). */
 const recShown = r => r.type === 'up' || r.by === S.me.id && r.type !== 'self' || shown(evKey(r.type === 'self', r.by));      // gizlenen değerlendirenin puanı mı?
-function ozCell(list, got) {
+function ozCell(list, got, named) {
   const one = sc => !sc ? '<span class="pill">Bekliyor</span>' : sc.complete ? gradeHtml(sc.final) + '<b class="scr">' + fmt(sc.final) + '</b>' : '<span class="pill wip" title="Yanıtlanan / toplam madde">' + sc.answered + ' / ' + sc.total + '</span>';
   const scs = list.map(ozScore);
-  if (scs.length === 1) return one(scs[0]);
+  if (scs.length === 1 && !named) return one(scs[0]);          // named: listeden kişi gizlendiyse kalanın kimin puanı olduğu yine yazılır
   return '<small class="olh">' + scs.filter(sc => sc && sc.complete).length + ' / ' + scs.length + ' tamamlandı</small><div class="ol">' + list.map((x, i) => {
     const n = (person(got ? x.by : x.about) || {}).name || '?';
     return '<div><span class="oln" title="' + esc(n) + '">' + esc(n) + '</span><span class="olv">' + one(scs[i]) + '</span></div>';
@@ -934,7 +991,9 @@ function aOzet() {
   let h = '<div class="row" style="margin:6px 0 14px"><div><h1 style="font-size:20px">' + year() + ' değerlendirme durumu</h1><p style="color:var(--mute);font-size:14px">' + nDone + ' / ' + d.pairs.length + ' değerlendirme tamamlandı · ' + nSigned + ' / ' + ppl.length + ' kişi formlarını imzalayıp gönderdi</p></div><span class="sp"></span><button class="btn ghost sm" data-a="csv">Excel\'e aktar (CSV)</button></div>';
   h += schemeNote();
   h += showBar(d.pairs.filter(x => x.type !== 'up' && (x.type === 'self' || x.by !== S.me.id)).map(x => [evKey(x.type === 'self', x.by), evLabel(x.type === 'self', x.by)]));
-  h += '<div class="row" style="margin-bottom:10px"><div class="seg"><button class="' + (got ? '' : 'on') + '" data-a="ozview" data-v="gave">Kim, kime puan verdi</button><button class="' + (got ? 'on' : '') + '" data-a="ozview" data-v="got">Kim, kimden puan aldı</button></div></div>';
+  h += '<div class="row" style="margin-bottom:10px"><div class="seg"><button class="' + (got ? '' : 'on') + '" data-a="ozview" data-v="gave">Kim, kime puan verdi</button><button class="' + (got ? 'on' : '') + '" data-a="ozview" data-v="got">Kim, kimden puan aldı</button></div><span class="sp"></span>' + viewBtn() + '</div>';
+  // Gizlenen kişi: satırı çizilmez; başkasının hücresinde adı (puan verilen ya da aşağıdan yukarı puan veren olarak) geçmez
+  const out = id => id !== S.me.id && isHidden(id), pairShown = x => x.type === 'self' || (got ? !(x.type === 'up' && out(x.by)) : !out(x.about));
   h += '<div class="note info" style="margin-bottom:12px">Ayrıntıyı görmek, imzayı kaldırmak' + (canDelRec() ? ' ya da bir <b>değerlendirmeyi silmek</b>' : '') + ' için kişinin satırına dokunun.</div>';
   const yn = '<th class="yn">Evet/<wbr>Hayır</th><th class="pv">Puan</th>', N = 4 + cols.length * 2;
   h += '<div class="tblw"><table class="t mx"><tr><th rowspan="3" class="pn">Personel</th><th colspan="2" rowspan="2" class="gl gt">Kendine verdiği puan</th>' +
@@ -944,11 +1003,11 @@ function aOzet() {
   let tall = false;      // satırda kişi kişi liste varsa hücreler üstten hizalanır
   const cell = (list, why) => {
     if (list.length > 1) tall = true;
-    const vis = list.filter(recShown);
-    return list.length ? '<td class="yn"><span class="yb on">✓</span></td><td class="pv' + (vis.length > 1 ? ' ml' : '') + '">' + (vis.length ? ozCell(vis, got) : '') + '</td>' : '<td class="yn"><span class="yb"></span></td><td class="pv na">' + why + '</td>';
+    const vis = list.filter(x => recShown(x) && pairShown(x));
+    return list.length ? '<td class="yn"><span class="yb on">✓</span></td><td class="pv' + (vis.length > 1 ? ' ml' : '') + '">' + (vis.length ? ozCell(vis, got, list.length > 1) : '') + '</td>' :'<td class="yn"><span class="yb"></span></td><td class="pv na">' + why + '</td>';
   };
   for (const r of cfg().roles) {
-    const g = ppl.filter(p => p.roleId === r.id); if (!g.length) continue;
+    const g = ppl.filter(p => p.roleId === r.id && !out(p.id)); if (!g.length) continue;
     h += '<tr class="grpr"><td colspan="' + N + '">' + esc(r.name) + '</td></tr>';
     for (const p of g) {
       tall = false;
@@ -958,17 +1017,18 @@ function aOzet() {
           const peers = ppl.some(q => q.id !== p.id && c.ids.includes(q.roleId));
           return cell(list, c.ids.includes(p.roleId) ? (peers ? 'Zaten kendisi veya dengi' : 'Zaten kendisi') : got ? 'Değerlendirmeyecek' : 'Değerlendirme yapmayacak');
         }).join('');
-      h += '<tr class="clk' + (tall ? ' tall' : '') + '" data-a="person" data-id="' + p.id + '"><td><b>' + esc(p.name) + '</b><br><small style="color:var(--mute)">' + esc(p.title || '') + '</small></td>' + body +
+      h += '<tr class="clk' + (tall ? ' tall' : '') + '" data-a="person" data-id="' + p.id + '" data-person="' + p.id + '"><td><b>' + esc(p.name) + '</b><br><small style="color:var(--mute)">' + esc(p.title || '') + '</small></td>' + body +
         '<td class="gl sg">' + (signed(p.id) ? '<span class="pill done">' + fdate(subOf(p.id).signedAt) + '</span>' : '<span class="pill">Bekliyor</span>') + '</td></tr>';
     }
   }
   return h + '</table></div><p class="foot" style="text-align:left"><b>Evet / Hayır:</b> ' + (got ? 'o görevdekiler bu kişiyi değerlendirecek mi' : 'kişi o değerlendirmeyi yapacak mı') + ' (Yönetim › Görevler’deki tanımlardan gelir). <b>Puan:</b> tamamlandıysa harf ve puan; sürüyorsa yanıtlanan / toplam madde. Ortalama alınmaz: birden çok kişi söz konusuysa her kişinin puanı adıyla alt alta yazılır.</p>';
 }
 function vPerson() {
-  const p = person(V.id), f = formFor('self', p.id), self = recsAbout(p.id, 'self')[0], downs = recsAbout(p.id, 'down'), ups = recsAbout(p.id, 'up');
+  const p = person(V.id), f = formFor('self', p.id), self = recsAbout(p.id, 'self')[0], downs = recsAbout(p.id, 'down');
+  const ups = recsAbout(p.id, 'up').filter(r => !isHidden(r.by));          // gizlenen kişinin yazdıkları (ve ortalamaya etkisi) burada görünmez
   const nm = id => (person(id) || {}).name || '?';
   let h = topbar(p.name, p.title || roleOf(p).name, 'adminback') + '<div class="wrap wide">';
-  h += '<div class="row" style="margin-bottom:12px"><span class="pill ' + (signed(p.id) ? 'done' : '') + '">' + (signed(p.id) ? 'İmzaladı: ' + fdate(subOf(p.id).signedAt) : 'Henüz imzalamadı') + '</span>' + (signed(p.id) ? '<button class="btn ghost sm" data-a="reopen" data-id="' + p.id + '">İmzayı kaldır / formları yeniden aç</button>' : '') + '</div>';
+  h += '<div class="row" style="margin-bottom:12px"><span class="pill ' + (signed(p.id) ? 'done' : '') + '">' + (signed(p.id) ? 'İmzaladı: ' + fdate(subOf(p.id).signedAt) : 'Henüz imzalamadı') + '</span>' + (signed(p.id) ? '<button class="btn ghost sm" data-a="reopen" data-id="' + p.id + '">İmzayı kaldır / formları yeniden aç</button>' : '') + '<span class="sp"></span>' + viewBtn() + '</div>';
   // Sil: deneme amaçlı ya da yanlış kişi adına doldurulmuş değerlendirmeler için (GitHub kullanımında yalnızca kurulumu yapan bölüm müdürü)
   const canDel = canDelRec();
   // gave: kişinin yaptığı değerlendirmeler listesi (kimi değerlendirdiği yazılır); değilse hakkındaki değerlendirmeler (kimin yaptığı yazılır)
@@ -977,7 +1037,8 @@ function vPerson() {
   const allCols = (self ? [self] : []).concat(downs), cols = allCols.filter(recShown);
   h += showBar(allCols.concat(Object.values(S.recs).filter(r => r.year === year() && r.by === p.id && r.type === 'down')).filter(r => r.type === 'self' || r.by !== S.me.id)
     .map(r => [evKey(r.type === 'self', r.by), evLabel(r.type === 'self', r.by)]));
-  h += '<div class="step"><h2>Bu kişi hakkındaki değerlendirmeler</h2>' + (rowsFor(self ? [self] : [], 'Öz değerlendirme') + rowsFor(downs, 'Yönetici değerlendirmesi') || '<div class="note info">Henüz değerlendirme yok.</div>') + '</div>';
+  h += '<div class="step"><h2>Bu kişi hakkındaki değerlendirmeler</h2>' + (rowsFor(allCols.filter(r => r === self && recShown(r)), 'Öz değerlendirme') + rowsFor(downs.filter(recShown), 'Yönetici değerlendirmesi') ||
+    '<div class="note info">' + (allCols.length ? 'Puanları görmek için yukarıdaki tikleri açın.' : 'Henüz değerlendirme yok.') + '</div>') + '</div>';
   if (f && cols.length) {
     // Soru bazında karşılaştırma: yetkinlikte sorunun harfi (maddeler farklı harf aldıysa yanında madde harfleri), görev tanımında 0–4 puan.
     const scs = cols.map(r => C.score(f, r, st())), hr = f.kind !== 'up';
@@ -1035,7 +1096,7 @@ function vPerson() {
   }
   // Bu kişinin başkaları için doldurduğu formlar (genel bakıştaki "kime verdiği puan" sütunlarının ayrıntısı)
   const ridx = r => cfg().roles.indexOf(roleOf(person(r.about)));
-  const gave = Object.values(S.recs).filter(r => r.year === year() && r.by === p.id && (r.type === 'down' || r.type === 'up') && person(r.about))
+  const gave = Object.values(S.recs).filter(r => r.year === year() && r.by === p.id && (r.type === 'down' || r.type === 'up') && person(r.about) && !isHidden(r.about))
     .sort((a, b) => (a.type === b.type ? 0 : a.type === 'down' ? -1 : 1) || ridx(a) - ridx(b) || String(nm(a.about)).localeCompare(String(nm(b.about)), 'tr'));
   if (gave.length) h += '<div class="step"><h2>Bu kişinin yaptığı değerlendirmeler (' + gave.length + ')</h2>' + rowsFor(gave, r => r.type === 'up' ? esc((formFor('up', r.about) || {}).name || 'Değerlendirme') : 'Yönetici değerlendirmesi', true) + '</div>';
   return h + '</div>';
@@ -1443,6 +1504,9 @@ const A = {
     modal('<h3>' + esc(S.me.name) + '</h3><p>' + esc(S.me.title || '') + '</p><div style="display:grid;gap:8px"><button class="btn ghost" data-a="pinform">PIN değiştir</button><button class="btn ghost" data-a="syncnow">Şimdi eşitle</button><button class="btn" data-a="logout">Çıkış yap</button><button class="link" data-a="close">Kapat</button></div>');
   },
   close() { closeModal(); },
+  viewbox() { viewBox(); },
+  viewall() { setHidden([]); render(true); viewBox(); },
+  viewnone() { setHidden(listPeople().map(p => p.id)); render(true); viewBox(); },
   syncnow() { closeModal(); sync().then(() => toast(MODE === 'local' ? 'Veriler bu cihazda kayıtlı.' : !ONLINE ? 'Çevrimdışı – bağlantı gelince gönderilecek.' : MODE === 'gh' && SYNCERR ? SYNCERR : 'Eşitlendi.')); },
   pinform() { modal('<h3>PIN değiştir</h3><div class="fld"><label>Mevcut PIN</label><input id="op" type="password" inputmode="numeric" maxlength="8"></div><div class="fld"><label>Yeni PIN (4–8 rakam)</label><input id="np" type="password" inputmode="numeric" maxlength="8"></div><div class="row"><button class="btn ghost" data-a="close">Vazgeç</button><span class="sp"></span><button class="btn red" data-a="pinsave">Kaydet</button></div>'); },
   async pinsave() {
@@ -1699,7 +1763,7 @@ function flush(force) {
 /* ---------- Maaş ve zam planı (yalnızca kurucu müdür; maas.js) ---------- */
 const PAY = window.PDMaas ? PDMaas.ui({
   esc, $, C, LS, env: () => ({ MODE, S, GHS, V }), st, cfg, year, person, roleOf, formFor, topbar, go, render, ask, toast, modal, closeModal, download, pickFile, verTxt,
-  grade: v => gradeHtml(v), changed: () => { scheduleSync(); paintSync(); },
+  grade: v => gradeHtml(v), changed: () => { scheduleSync(); paintSync(); }, hidden: id => isHidden(id), viewBtn: () => viewBtn(),
 }) : null;
 if (PAY) Object.assign(A, PAY.actions);
 
@@ -1709,6 +1773,10 @@ document.addEventListener('click', e => {
   const fn = A[el.dataset.a]; if (fn) { e.preventDefault(); fn(el, e); }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset && e.target.dataset.enter) A[e.target.dataset.enter](); else if (e.key === 'Enter' && e.target.dataset && e.target.dataset.pay != null) e.target.blur(); });
+document.addEventListener('contextmenu', onContext);
+document.addEventListener('pointerdown', e => { if (!e.target.closest('#ctx')) closeCtx(); }, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeCtx(); });
+window.addEventListener('scroll', closeCtx, true); window.addEventListener('resize', closeCtx);
 /* Maaş ekranındaki bir kutuya girince yazının tamamı seçilir: yazılan sayı eskisine eklenmez, yerine geçer. */
 let justSelected = null;
 document.addEventListener('focusin', e => { const t = e.target; if (t.dataset && t.dataset.pay != null && t.type === 'text') { t.select(); justSelected = t; } });
@@ -1728,6 +1796,8 @@ document.addEventListener('change', e => {
   else if (t.dataset.formsel != null) { V.fid = t.value; render(); }
   else if (t.dataset.ek != null && V.name === 'print') { V.ek = t.checked; render(true); }
   else if (t.dataset.show != null && S) { const h = hiddenKeys().filter(k => k !== t.dataset.show); if (!t.checked) h.push(t.dataset.show); LS.set('pd_gizli_' + S.me.id, h); render(true); }
+  else if (t.dataset.vp != null && S) { const h = LS.get(hidKey(), []).filter(i => i !== t.dataset.vp); if (!t.checked) h.push(t.dataset.vp); setHidden(h); render(true); }
+  else if (t.dataset.vm != null && S) { LS.set(cardKey(), t.checked); render(true); }
   else if (t.dataset.arr && D) { const a = getPath(D, t.dataset.arr) || []; const i = a.indexOf(t.value); if (t.checked && i < 0) a.push(t.value); if (!t.checked && i >= 0) a.splice(i, 1); setPath(D, t.dataset.arr, a); touch(); }
   else if (t.dataset.bind && D && (t.type === 'checkbox' || t.tagName === 'SELECT')) { setPath(D, t.dataset.bind, t.type === 'checkbox' ? t.checked : t.value); touch(); if (t.dataset.re != null) render(true); }
   else if (t.dataset.bind && D && t.dataset.num != null) render(true);

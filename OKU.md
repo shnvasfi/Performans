@@ -47,7 +47,7 @@ GitHub'ın sayfaları İngilizcedir; düğme adları aşağıda aynen yazılıd�
 
 ## Maaş ve zam planı (yalnızca kurulumu yapan bölüm müdürü)
 
-Ana sayfadaki **Maaş ve zam planı** kartı yalnızca size görünür.
+Ana sayfadaki **Maaş ve zam planı** kartı yalnızca size görünür; kart, **👁 Görünüm** penceresinde işaretlediğinizde çıkar.
 
 - **Puanlar kendiliğinden gelir:** o yıl kişi için *sizin* yaptığınız değerlendirme tamamlandıysa puanı satıra yazılır. İsterseniz elle başka bir puan yazabilirsiniz; kutuyu boşaltınca (ya da değerlendirmedeki puanı yazınca) sizin değerlendirmenize döner.
 - Her kişinin o yılki maaşını yazın, **firma zam oranını** girin. Üç görünüm vardır: *Performansa göre* (**Zam oranları** tablosu: hangi puana yüzde kaç zam; ekrandan değiştirilir, siyah satır değişince diğerleri kendiliğinden hesaplanır), *Oranla zam*, *Yeni maaşı gir*.
@@ -158,6 +158,8 @@ Sonuç harfi: A 90–100 Üstün · B 75–89 Beklenenin Üstünde · C 50–74 
 - Bu yetkiler **Yönetim › Görevler** ekranından değiştirilir.
 - **Müdür değerlendirmesini paylaşma:** kurulumu yapan bölüm müdürü, ana sayfadaki **Paylaş** sütunundan bir kişi için yaptığı değerlendirmeyi o kişiye açar. Kişi bunu ana sayfasındaki **Bölüm müdürünüzün değerlendirmesi** kartında salt okunur görür (puanlar, seçilen ifadeler, görüşler; müdürün imza görüntüsü yoktur). Paylaşılan o anki hâlidir; sonradan değiştirirseniz **Güncelle** çıkar. Paylaşım geri alınabilir; kişinin daha önce gördüğü ya da indirdiği kendisinde kalır. Yalnız o kişinin anahtarıyla açılır (`s/<yıl>/<kişi>.json`).
 - **Sunum için gizleme:** **Öz · Sorumlu · Yönetici** başlıklarındaki tik kaldırılınca o puanlar ana sayfada, form içinde, kişi ayrıntısında ve Genel bakış'ta gösterilmez. Seçim yalnız o cihazdadır; veriler silinmez.
+- **Kişileri gizleme:** ana sayfada kişiye **sağ tıklayın** (tablette uzun basın): *Gizle* ya da *Yalnız … görünsün*. Boş yere sağ tıklayınca *Gizlileri göster* ve *Kimler görünsün…* çıkar; aynı pencere **👁 Görünüm** düğmesiyle de açılır. Gizlenen kişi ana sayfada, Genel bakış'ta, kişi ayrıntısında ve maaş ekranında görünmez. Maaş ekranında biri gizliyken toplamlar, zam tablosu ve ayarlar kapanır. Excel (CSV) ve yedek dosyaları her zaman herkesi içerir.
+- **Maaş ve zam planı kartı** ana sayfada yalnız *Görünüm* penceresinde işaretlenirse durur.
 
 ## Dosyalar
 

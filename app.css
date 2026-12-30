@@ -141,6 +141,18 @@ button.tmp:hover{background:#f3f4f7}
 button.tms:hover{background:#f3f4f7}
 .tms.on{color:var(--ok)}.tms.chg{color:var(--warn)}.tms.pend{color:var(--mute)}
 .tmh>.tms em+em{display:none}
+/* Görünüm seçimi: düğme, sağ tık menüsü, “kimler görünsün” listesi; gizli kişi varken maaş ekranının toplamları kapalı */
+.hello{flex-wrap:wrap}.hello>.ring+div{flex:1 1 200px;min-width:0}.hello>.viewbtn{margin-left:auto}
+.viewbtn{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:7px 14px;font-size:13px;font-weight:650;color:var(--ink2);white-space:nowrap}
+.viewbtn:hover{background:#f3f4f7}.viewbtn b{margin-left:4px;color:var(--brand)}
+#ctx{position:fixed;z-index:60;min-width:210px;max-width:min(320px,calc(100vw - 16px));background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(22,33,58,.22);padding:5px}
+#ctx button{display:block;width:100%;text-align:left;border:0;background:none;border-radius:7px;padding:10px 12px;font-size:14px;color:var(--ink)}
+#ctx button:hover{background:#eef1f8}
+.vbg{margin:12px 0 2px;font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.vbp{display:flex;align-items:center;gap:10px;padding:6px 2px;cursor:pointer;font-size:15px}.vbp input{width:17px;height:17px;margin:0;accent-color:var(--navy)}
+.pay.filtered .paykpi,.pay.filtered .paycard,.pay.filtered .payfin{display:none}
+@media (pointer:coarse){.tm .tmr,.payt td.pn,table.mx tr.clk{-webkit-user-select:none;user-select:none}}
+@media print{#ctx,.viewbtn{display:none!important}}
 @media (max-width:640px){
   .tm{--tw:52px}
   .tmr{grid-template-columns:minmax(0,1fr) repeat(var(--n),var(--tw))}
