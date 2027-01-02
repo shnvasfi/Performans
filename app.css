@@ -150,7 +150,7 @@ button.tms:hover{background:#f3f4f7}
 #ctx button:hover{background:#eef1f8}
 .vbg{margin:12px 0 2px;font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
 .vbp{display:flex;align-items:center;gap:10px;padding:6px 2px;cursor:pointer;font-size:15px}.vbp input{width:17px;height:17px;margin:0;accent-color:var(--navy)}
-.pay.filtered .paykpi,.pay.filtered .paycard,.pay.filtered .payfin{display:none}
+.pay.filtered .paykpi,.pay.filtered .paycard:not(.bandscard),.pay.filtered .payfin{display:none}
 @media (pointer:coarse){.tm .tmr,.payt td.pn,table.mx tr.clk{-webkit-user-select:none;user-select:none}}
 @media print{#ctx,.viewbtn{display:none!important}}
 @media (max-width:640px){
@@ -510,6 +510,7 @@ details.it .body{padding:4px 12px 12px}
 .zamt td{width:50%;padding:2px 10px;background:#ffee00}
 .zamt input[type=text]{width:120px;max-width:100%;padding:3px 6px;text-align:center;background:transparent;border-color:transparent;color:#c00000;font-weight:650;font-variant-numeric:tabular-nums}
 .zamt input[type=text]:hover{border-color:#a08600}
+.zamt input[type=text][readonly]{border-color:transparent;cursor:default}
 .zamt input[type=text]:focus{background:#fff;border-color:#111}
 .zamt tr.base td{background:#111}
 .zamt tr.base input[type=text]{color:#fff}

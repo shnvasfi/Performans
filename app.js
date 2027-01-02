@@ -33,7 +33,7 @@ const GH = window.PDGh ? PDGh.device({ get: k => LS.get(k, null), set: (k, v) =>
 const GH_QUIET = 20000, GH_GAP = 300000, GH_MAX = 360000, GH_POLL = 120000;
 /* Sürüm numarası: her yayında bir artar ve sw.js'teki önbellek adıyla ("pd-v" + aynı sayı) BİRLİKTE değiştirilir. Ekranda "v12" gibi
    görünür; uygulama, yayındaki sw.js'e bakarak daha yeni bir sürüm olup olmadığını kendisi denetler (aşağıda: checkVersion). */
-const VERSION = 26;
+const VERSION = 27;
 const verTxt = () => 'v' + VERSION;
 
 /* ---------- Altyapı ---------- */
@@ -305,8 +305,10 @@ const showBar = keys => {
   return m.size ? '<div class="showbar"><b>Göster:</b>' + [...m].sort((a, b) => rank(a[0]) - rank(b[0])).map(([k, l]) => showBox(k, esc(l))).join('') + '</div>' : '';
 };
 /* Sunumda ya da personelle birlikte bakarken: gizlenen kişi listelerde, Genel bakış'ta, kişi sayfalarında ve maaş ekranında görünmez
-   (veri silinmez, hesaplar değişmez). Maaş kartı ana sayfada yalnız işaretlenirse durur. Seçimler bu cihazda saklanır. */
-const hidKey = () => 'pd_kisi_gizli_' + S.me.id, cardKey = () => 'pd_maas_kart_' + S.me.id;
+   (veri silinmez, hesaplar değişmez). Maaş kartı ana sayfada yalnız işaretlenirse durur. Maaş ekranındaki zam oranları tablosunun
+   ayrı bir seçimi vardır; kişi gizlemek onu kapatmaz. Seçimler bu cihazda saklanır. */
+const hidKey = () => 'pd_kisi_gizli_' + S.me.id, cardKey = () => 'pd_maas_kart_' + S.me.id, bandsKey = () => 'pd_maas_tablo_' + S.me.id;
+const setBands = on => { LS.set(bandsKey(), on); render(true); };
 const isHidden = id => LS.get(hidKey(), []).includes(id);
 const setHidden = ids => LS.set(hidKey(), ids);
 /* Listelerimde adı geçen kişiler: müdürde (kendisi dışında) herkes, diğerlerinde değerlendirdikleri. Görev sırasıyla. */
@@ -330,7 +332,7 @@ function viewBox() {
   if (isAdmin()) for (const r of cfg().roles.slice().sort((a, b) => (a.evaluates || []).length - (b.evaluates || []).length))
     if (r.id !== S.me.roleId && (r.evaluates || []).some(i => ppl.some(p => p.roleId === i))) cols.push([r.id, shortRole(r)]);
   if (cols.length) h += '<div class="vbg">Puan sütunları</div>' + cols.map(([k, l]) => box('data-show="' + esc(k) + '"', shown(k), esc(l))).join('');
-  if (PAY && PAY.can()) h += '<div class="vbg">Maaş</div>' + box('data-vm', LS.get(cardKey(), false), 'Maaş ve zam planı ana sayfada görünsün');
+  if (PAY && PAY.can()) h += '<div class="vbg">Maaş</div>' + box('data-vm', LS.get(cardKey(), false), 'Maaş ve zam planı ana sayfada görünsün') + box('data-vz', LS.get(bandsKey(), true), 'Zam oranları tablosu görünsün');
   modal(h + '<div class="row" style="margin-top:14px"><span class="sp"></span><button class="btn red" data-a="close">Tamam</button></div>');
 }
 /* Sağ tık (tablette uzun basma): kişinin üstünde “gizle / yalnız o görünsün”, boş yerde “gizlileri göster / kimler görünsün”. */
@@ -355,6 +357,8 @@ function onContext(e) {
   const set = ids => { setHidden(ids); render(true); }, hid = LS.get(hidKey(), []), n = ppl.filter(q => hid.includes(q.id)).length, items = [];
   if (p) items.push(['Gizle: ' + p.name, () => set(hid.concat(p.id))], ['Yalnız ' + p.name + ' görünsün', () => set(ppl.filter(q => q.id !== p.id).map(q => q.id))]);
   else if (e.target.closest('[data-maascard]')) items.push(['Maaş kartını gizle', () => { LS.set(cardKey(), false); render(true); }]);
+  else if (e.target.closest('[data-bands]')) items.push(['Zam tablosunu gizle', () => setBands(false)]);
+  if (!p && V.name === 'maas' && !LS.get(bandsKey(), true)) items.push(['Zam tablosunu göster', () => setBands(true)]);
   if (n) items.push(['Gizlileri göster (' + n + ')', () => set([])]);
   items.push(['Kimler görünsün…', viewBox]);
   e.preventDefault(); ctxMenu(e.clientX, e.clientY, items);
@@ -1786,7 +1790,7 @@ function flush(force) {
 /* ---------- Maaş ve zam planı (yalnızca kurucu müdür; maas.js) ---------- */
 const PAY = window.PDMaas ? PDMaas.ui({
   esc, $, C, LS, env: () => ({ MODE, S, GHS, V }), st, cfg, year, person, roleOf, formFor, topbar, go, render, ask, toast, modal, closeModal, download, pickFile, verTxt,
-  grade: v => gradeHtml(v), changed: () => { scheduleSync(); paintSync(); }, hidden: id => isHidden(id), viewBtn: () => viewBtn(),
+  grade: v => gradeHtml(v), changed: () => { scheduleSync(); paintSync(); }, hidden: id => isHidden(id), viewBtn: () => viewBtn(), showBands: () => LS.get(bandsKey(), true),
 }) : null;
 if (PAY) Object.assign(A, PAY.actions);
 
@@ -1821,6 +1825,7 @@ document.addEventListener('change', e => {
   else if (t.dataset.show != null && S) { const h = hiddenKeys().filter(k => k !== t.dataset.show); if (!t.checked) h.push(t.dataset.show); LS.set('pd_gizli_' + S.me.id, h); render(true); }
   else if (t.dataset.vp != null && S) { const h = LS.get(hidKey(), []).filter(i => i !== t.dataset.vp); if (!t.checked) h.push(t.dataset.vp); setHidden(h); render(true); }
   else if (t.dataset.vm != null && S) { LS.set(cardKey(), t.checked); render(true); }
+  else if (t.dataset.vz != null && S) setBands(t.checked);
   else if (t.dataset.arr && D) { const a = getPath(D, t.dataset.arr) || []; const i = a.indexOf(t.value); if (t.checked && i < 0) a.push(t.value); if (!t.checked && i >= 0) a.splice(i, 1); setPath(D, t.dataset.arr, a); touch(); }
   else if (t.dataset.bind && D && (t.type === 'checkbox' || t.tagName === 'SELECT')) { setPath(D, t.dataset.bind, t.type === 'checkbox' ? t.checked : t.value); touch(); if (t.dataset.re != null) render(true); }
   else if (t.dataset.bind && D && t.dataset.num != null) render(true);

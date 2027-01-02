@@ -15,7 +15,7 @@
   const BANDS = [[92.61, 120], [88.76, 115], [84.9, 110], [77.18, 100], [69.46, 90], [65.6, 85], [61.74, 80]];
   const TABS = [['perf', 'Performansa göre'], ['oran', 'Oranla zam'], ['yeni', 'Yeni maaşı gir']];
   const HINT = {
-    perf: 'Zam, verdiğiniz performans puanından kendiliğinden hesaplanır (yukarıdaki “Zam oranları” tablosu).',
+    perf: 'Zam, verdiğiniz performans puanından “Zam oranları” tablosuna göre kendiliğinden hesaplanır.',
     oran: 'Her kişiye vermek istediğiniz zam yüzdesini yazın; boş bırakılan firma oranını alır.',
     yeni: 'Her kişi için hedeflediğiniz yeni maaşı yazın; zam yüzdesi kendiliğinden çıkar.',
   };
@@ -49,10 +49,15 @@
   }
   /* Zam tablosu ekranda yazıldığı sırayla durur; hesap için puana göre sıralanır. */
   const tableOf = d => d.bands && d.bands.length ? d.bands : BANDS;
-  const bandsOf = d => tableOf(d).slice().sort((a, b) => b[0] - a[0]);
-  /* Katsayısı 100 olan satır tabandır (firma oranı). Taban puanı değişince diğer sınırlar katsayılarıyla hesaplanır. */
+  /* Katsayısı 100 olan satır tabandır (firma oranı). Taban puanı, o yıl puanı olan herkesin ortalamasıdır; diğer sınırlar tablodaki
+     oranlarını koruyarak ona göre hesaplanır. Kimsenin puanı yokken tablo yazıldığı gibi kullanılır ve taban puanı elle girilebilir. */
   const baseIx = T => T.findIndex(b => Math.abs(b[1] - 100) < 1e-9);
   const rebase = (T, score) => T.map(b => [round(score * b[1] / 100), b[1]]);
+  const follows = (T, mean) => mean > 0 && baseIx(T) >= 0 && T[baseIx(T)][0] > 0;
+  /* Satırın tabana oranı. Puanı katsayısıyla uyuşuyorsa (yalnız yuvarlama farkı varsa) tam katsayı alınır: ortalama 80 iken
+     %120 satırı 96,01 değil 96 olsun. Elle başka bir puan yazılmışsa o puanın tabana oranı korunur. */
+  const ratio = (T, i) => { const base = T[baseIx(T)][0], f = T[i][1] / 100; return Math.abs(T[i][0] - base * f) < 0.012 ? f : T[i][0] / base; };
+  const scaled = (T, mean) => follows(T, mean) ? T.map((b, i) => [round(mean * ratio(T, i)), b[1]]) : T;
   function factor(bands, score) {
     if (score == null) return null;
     for (const b of bands) if (score >= b[0] - 1e-9) return b[1];
@@ -68,13 +73,16 @@
   const finalOf = (d, y, id) => { const f = d.years[y] && d.years[y].final; return (f && f.rows[id]) || null; };
   /* Hesap. list: [{ id, auto }] (auto: müdürün verdiği puan ya da null) · tab: perf | oran | yeni */
   function calc(d, y, list, tab) {
-    const cfg = cfgOf(d, y), bands = bandsOf(d), R = (d.years[y] || {}).rows || {};
+    const cfg = cfgOf(d, y), R = (d.years[y] || {}).rows || {};
     const rows = list.map(p => {
       const r = R[p.id] || {}, prev = finalOf(d, String(+y - 1), p.id);      // maaş yazılmadıysa geçen yıl kesinleşen maaş
       // Elle yazılan puan değerlendirmedekiyle aynıysa (ör. deneyip geri yazılmışsa) "elle yazıldı" sayılmaz
       const manual = r.s != null && !(p.auto != null && round(r.s) === round(p.auto)), score = manual ? r.s : p.auto;
-      return { id: p.id, r, a: r.a != null ? r.a : prev ? prev.n : 0, carried: r.a == null && !!prev, auto: p.auto, score, manual, m: factor(bands, score) };
+      return { id: p.id, r, a: r.a != null ? r.a : prev ? prev.n : 0, carried: r.a == null && !!prev, auto: p.auto, score, manual };
     });
+    const scored = rows.filter(x => x.score != null), sum = round(scored.reduce((s, x) => s + x.score, 0)), mean = scored.length ? round(sum / scored.length) : null;
+    const table = scaled(tableOf(d), mean), bands = table.slice().sort((a, b) => b[0] - a[0]);
+    for (const x of rows) x.m = factor(bands, x.score);
     /* "Bütçeye sığdır": puanı olanların toplam zammı tam firma oranına denk gelecek şekilde taban oran ayarlanır. */
     let rate = cfg.t;
     if (cfg.fit) {
@@ -95,7 +103,7 @@
       return { a: round(a), b: round(b), k, avg: k ? s / k : 0, pct: a ? (b - a) * 100 / a : 0 };
     };
     for (const x of rows) { x.n = newOf(x, tab); x.z = x.a ? round(x.n - x.a) : 0; x.pct = x.a ? (x.n - x.a) * 100 / x.a : 0; }
-    return { cfg, bands, rate, rows, tot: totals(tab), totals };
+    return { cfg, bands, table, mean, sum, count: scored.length, rate, rows, tot: totals(tab), totals };
   }
 
   /* ---------- Ekran ---------- */
@@ -141,19 +149,20 @@
     function view() {
       load();
       const y = yr(), t = tab(), y1 = +y + 1, all = people();
-      // Gizlenen kişinin satırı çizilmez; biri gizliyken toplamlar ve tablolar da kapanır (yoksa gizlenenin rakamı hesaplanabilir)
+      // Gizlenen kişinin satırı çizilmez; biri gizliyken toplamlar da kapanır (yoksa gizlenenin rakamı hesaplanabilir).
+      // Zam oranları tablosunda maaş yoktur; kendi "görünsün" seçimine uyar.
       const ppl = X.hidden ? all.filter(p => !X.hidden(p.id)) : all, some = ppl.length < all.length;
       let h = X.topbar('Maaş ve zam planı', 'Yalnız siz görürsünüz · ' + X.verTxt(), 'home') + '<div class="wrap wide xl pay' + (some ? ' filtered' : '') + '">';
       h += '<div class="payhead"><button class="btn ghost sm" data-a="payyear" data-d="-1" aria-label="Önceki yıl">‹</button><h1>' + esc(y) + ' → ' + y1 + '</h1><button class="btn ghost sm" data-a="payyear" data-d="1" aria-label="Sonraki yıl">›</button><span class="sp"></span>' + (X.viewBtn ? X.viewBtn() : '') +
         '<button class="btn ghost sm" data-a="paycsv">Excel (CSV)</button><button class="btn ghost sm" data-a="payprint">Yazdır / PDF</button><button class="btn ghost sm" data-a="paybackup">Yedek al</button><button class="btn ghost sm" data-a="payrestore">Dosyadan yükle</button></div>';
-      if (some) h += '<p class="paynote">Gizli kişi olduğu için toplamlar, zam tablosu ve ayarlar kapalı.</p>';
+      if (some) h += '<p class="paynote">Gizli kişi olduğu için toplamlar ve ayarlar kapalı.</p>';
       h += '<div class="paykpi" id="payKpi"></div>';
       h += '<div class="paycard"><div class="payctl"><label>Firma zam oranı (%)' + inp('t', 'Firma zam oranı') + '</label>' +
         '<label>Hedef yöntemi<select data-pay="m"><option value="0">Bütçe artışı</option><option value="1">Kişi ortalaması</option></select></label>' +
         '<label class="chk"><input type="checkbox" data-pay="all"> Firma oranını herkese uygula</label>' +
         '<label class="chk" id="payFitL"><input type="checkbox" data-pay="fit"> Performans dağılımını bütçeye sığdır</label></div>' +
         '<div class="paybud" id="payBud"></div><div class="paymeter"><i id="payBar"></i></div><p class="paynote" id="payNote"></p></div>';
-      h += '<details class="paycard" open><summary>Zam oranları tablosu</summary><div id="payBands"></div><p class="paynote">Siyah satır firma zam oranıdır. Siyah satırda oranı ya da puanı değiştirirseniz diğer satırlar aynı oranda kendiliğinden hesaplanır; her satır ayrıca da değiştirilebilir. En düşük puanın altındakine zam hesaplanmaz (“inceleme”).</p></details>';
+      if (!X.showBands || X.showBands()) h += '<details class="paycard bandscard" data-bands open><summary>Zam oranları tablosu</summary><div id="payBands"></div><p class="paynote" id="payMean"></p><p class="paynote">Siyah satır firma zam oranıdır; puanı, ekibin puan ortalamasıdır ve kendiliğinden gelir. Öbür satırların puanı bu ortalamayla birlikte aynı oranda değişir; oranları ve o puanları elle de değiştirebilirsiniz. En düşük puanın altındakine zam hesaplanmaz (“inceleme”).</p></details>';
       h += '<div class="seg">' + TABS.map(([k, n]) => '<button class="' + (k === t ? 'on' : '') + '" data-a="paytab" data-k="' + k + '">' + n + '</button>').join('') + '</div>' + (some ? '' : '<p class="paynote">' + HINT[t] + '</p>');
       h += '<div class="tblw"><table class="t payt"><thead><tr><th>Personel</th><th>Puanım</th><th>' + esc(y) + ' maaşı (₺)</th><th>Zam (%)</th><th>Zam (₺)</th><th>' + y1 + ' maaşı (₺)</th><th>Firma oranına göre</th></tr></thead><tbody>';
       let role = null;
@@ -178,15 +187,18 @@
     const bandText = (k, b, t) => k === 'bz' ? nf2(t * b[1] / 100) + '%' : nf2(b[0]);
 
     /* “ZAM ORANLARI” tablosu: solda zam oranı, sağda o oran için gereken en düşük puan */
-    function paintBands(R) {
+    function paintBands(R, partial) {
       const box = $('#payBands'); if (!box) return;
-      const T = tableOf(P), base = baseIx(T);
+      const T = R.table, base = baseIx(T), auto = follows(tableOf(P), R.mean);
+      // Biri gizliyken toplam ve kişi sayısı yazılmaz: görünenlerden gizlenenin puanı çıkarılabilirdi
+      $('#payMean').textContent = !auto ? 'Henüz puan yok; siyah satırın puanını elle yazabilirsiniz.'
+        : partial ? 'Siyah satırdaki puan, ekibin puan ortalamasıdır.' : 'Siyah satırdaki puan = ortalama: toplam ' + nf2(R.sum) + ' ÷ ' + R.count + ' kişi = ' + nf2(R.mean);
       if (box.querySelectorAll('tbody tr').length !== T.length)
         box.innerHTML = '<table class="zamt"><thead><tr><th colspan="2">ZAM ORANLARI</th></tr><tr class="sub"><th>Zam oranı</th><th>Puan (en az)</th></tr></thead><tbody>' +
           T.map((b, i) => '<tr><td>' + inp('bz', 'Zam oranı, ' + (i + 1) + '. satır', ' data-i="' + i + '"') + '</td><td>' + inp('bmin', 'Puan alt sınırı, ' + (i + 1) + '. satır', ' data-i="' + i + '"') + '</td></tr>').join('') + '</tbody></table>';
       box.querySelectorAll('tbody tr').forEach((tr, i) => {
         tr.classList.toggle('base', i === base);
-        tr.querySelectorAll('input').forEach(el => set(el, bandText(el.dataset.pay, T[i], R.cfg.t)));
+        tr.querySelectorAll('input').forEach(el => { el.readOnly = auto && i === base && el.dataset.pay === 'bmin'; set(el, bandText(el.dataset.pay, T[i], R.cfg.t)); });
       });
     }
 
@@ -233,7 +245,7 @@
       $('#payFin').innerHTML = '<button class="btn red" data-a="payfinal"' + (T.k ? '' : ' disabled') + '>' + (fin ? 'Yeniden kesinleştir' : 'Bu senaryoyu kesinleştir') + '</button><span>' +
         (fin ? 'Kesinleşti: ' + new Date(fin.at).toLocaleDateString('tr-TR') + ' · ' + tabName(fin.tab) + (changed ? ' · <b>sonradan değişiklik var</b>' : '')
           : 'Kesinleştirince ' + y1 + ' maaşları kayda geçer ve gelecek yılın başlangıç maaşı olur.') + '</span>';
-      paintBands(R);
+      paintBands(R, !!X.hidden && people().some(p => X.hidden(p.id)));
       $('#payCmp').innerHTML = '<thead><tr><th>Senaryo</th><th>Yeni aylık toplam</th><th>Aylık fark</th><th>Bütçe artışı</th><th>Kişi ortalaması</th></tr></thead><tbody>' +
         TABS.map(([k, n]) => { const S = R.totals(k); return '<tr' + (k === t ? ' class="on"' : '') + '><td>' + n + '</td><td>' + tl(S.b) + '</td><td>' + tl(round(S.b - S.a)) + '</td><td>' + pc(S.pct) + '</td><td>' + pc(S.avg) + '</td></tr>'; }).join('') + '</tbody>';
     }
@@ -253,13 +265,19 @@
         if (k === 'bz') {
           if (!(v > 0 && v <= 1000) || !(base || c.t)) return bad('Geçerli bir oran yazın. Örnek: 17,50');
           if (base) { c.all = Object.assign({}, c.all); c.t = v; c.at = now; yearOf(y).cfg = c; }
-          else { T[i][1] = v * 100 / c.t; P.bands = T; P.bandsAt = now; }
+          else {                                                          // yalnız oran değişir, satırın puanı aynı kalır
+            if (baseIx(T) >= 0 && T[baseIx(T)][0] > 0) T[i][0] = T[baseIx(T)][0] * ratio(T, i);
+            T[i][1] = v * 100 / c.t; P.bands = T; P.bandsAt = now;
+          }
         } else {
           if (!(v >= 0 && v <= 100)) return bad('Puan 0 ile 100 arasında olmalı. Örnek: 60,50');
-          if (base) T = rebase(T, v); else T[i][0] = round(v);
+          const mean = compute(y, tab()).R.mean;
+          if (!follows(T, mean)) { if (base) T = rebase(T, v); else T[i][0] = round(v); }
+          else if (base) return paint();                                  // taban puanı ortalamadır, yazılmaz
+          else T[i][0] = v * T[baseIx(T)][0] / mean;                      // ortalama değişince de aynı oranda kalsın
           P.bands = T; P.bandsAt = now;
         }
-        el.value = bandText(k, T[i], cfgOf(P, y).t);
+        el.value = k === 'bz' ? bandText(k, T[i], cfgOf(P, y).t) : nf2(round(v));
       } else {
         const id = el.closest('tr').dataset.pid, Y = yearOf(y), r = Object.assign({}, Y.rows[id]);
         const v = el.value.trim() === '' ? null : parseNum(el.value);
