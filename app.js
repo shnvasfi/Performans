@@ -33,7 +33,7 @@ const GH = window.PDGh ? PDGh.device({ get: k => LS.get(k, null), set: (k, v) =>
 const GH_QUIET = 20000, GH_GAP = 300000, GH_MAX = 360000, GH_POLL = 120000;
 /* Sürüm numarası: her yayında bir artar ve sw.js'teki önbellek adıyla ("pd-v" + aynı sayı) BİRLİKTE değiştirilir. Ekranda "v12" gibi
    görünür; uygulama, yayındaki sw.js'e bakarak daha yeni bir sürüm olup olmadığını kendisi denetler (aşağıda: checkVersion). */
-const VERSION = 25;
+const VERSION = 26;
 const verTxt = () => 'v' + VERSION;
 
 /* ---------- Altyapı ---------- */
@@ -1119,9 +1119,9 @@ const schemeDue = () => {
 };
 const schemeNote = () => schemeDue() ? '<div class="note info"><b>Yeni değerlendirme düzeni hazır.</b> “Kim kimi değerlendirir” çizelgeniz tek dokunuşla uygulanır: otomasyon sorumlusu ekibi değerlendirir; ekip otomasyon sorumlusunu, herkes bölüm müdürünü kısa bir formla değerlendirir; bölüm müdürü öz değerlendirme yapmaz. <button class="btn sm" data-a="scheme" style="margin:6px 0 0 4px">Düzeni uygula</button></div>' : '';
 /* Aynı şeyi soran soruların birleştirilmesi (Ocak 2027, bkz. seed.js › BIRLESIM). Yalnızca ilgili sorular değişir, eski yanıtlar
-   silinmez. Uygulandığında settings.birlesim = 1 olur; uyarı ancak birleştirme işaretleri sonradan kaybolursa (güncellenmemiş bir
-   cihazdan ayar kaydedilmişse) yeniden çıkar ve o zaman cümlelere dokunmadan yalnız işaretler geri konur. */
-const birlesimDue = () => !!S && canDelRec() && PDSeed.birlestir(C.clone(cfg().forms), st().birlesim === 1) > 0;
+   silinmez. Uygulandığında settings.birlesim son tur numarası olur; uyarı yeni bir tur eklenirse ya da işaretler sonradan kaybolursa
+   (güncellenmemiş bir cihazdan ayar kaydedilmişse) yeniden çıkar. Uygulanmış turların cümlelerine bir daha dokunulmaz. */
+const birlesimDue = () => !!S && canDelRec() && PDSeed.birlestir(C.clone(cfg().forms), st().birlesim) > 0;
 const birlesimNote = () => birlesimDue() ? '<div class="note info"><b>Tekrar eden sorular için birleştirme hazır.</b> Kalkan maddeler gizlenir, eski cevaplar silinmez. İmzalanmış bir formun bugünkü hâlini saklamak isterseniz önce PDF’ini alın. <button class="btn sm" data-a="birlesim" style="margin:6px 0 0 4px">Soruları birleştir</button></div>' : '';
 function schemeApply(c) {
   const seed = seed0(), R = id => c.roles.find(r => r.id === id), low = ['tek', 'mt', 'mi'].filter(R), uniq = a => a.filter((x, i) => a.indexOf(x) === i);
@@ -1716,7 +1716,7 @@ const A = {
     if (!birlesimDue() || !needSaved() || !needOnline()) return;
     if (!(await ask('Aynı şeyi soran sorular birleştirilecek.\n\n• Kalkan maddeler silinmez, yalnızca gizlenir; eski cevaplar kayıtlarda kalır.\n• Birleşen soruların cümleleri yenilenir.\n• İki eski cevap farklıysa birleşik maddede düşük olanı sayılır.\n• Kimse formu yeniden doldurmaz; toplam puanlar biraz değişebilir.\n\nUygulansın mı?', 'Evet, birleştir'))) return;
     if (!S || !birlesimDue()) return;
-    const c = C.clone(cfg()); PDSeed.birlestir(c.forms, c.settings.birlesim === 1); C.normForms(c.forms); c.settings.birlesim = 1;
+    const c = C.clone(cfg()); PDSeed.birlestir(c.forms, c.settings.birlesim); C.normForms(c.forms); c.settings.birlesim = PDSeed.tur;
     persist();
     const r = await busyBtn(el, 'Uygulanıyor…', () => adminCall('saveConfig', { cfg: c })); if (!r) return;
     D = null; Ddirty = false; persist(); render(true); toast('Sorular birleştirildi. Eski cevaplar duruyor.');

@@ -886,12 +886,56 @@
     { f: 'up', k: 'u1.p', x: [], n: 'İzin ve imkân dağılımı',
       o: ['İzin ve imkânı (eğitim, şehir dışı, araç, mesai) herkese tam eşit dağıtır; yıl boyunca bu konuda tek bir haksızlık görmedim, duymadım', 'İzin ve imkân dağılımı dengelidir; yılda bir iki kez haksızlık olduğunu düşündüm, konuşunca düzeltti', 'Genelde dengelidir; izin veya imkân konusunda ara sıra aynı kişiler öne geçer', 'Bazı kişilere belirgin ayrıcalık tanır; izin ve imkânlar çoğunlukla aynı kişilere gider', 'Açıkça kayırmacılık yapar; bunu konuşmak da sonuç vermez'] },
   ];
+  /* 2. tur (v: 2) – mesai, izin ve plan maddeleri: geç gelme ile erken çıkma tek maddede; izin sıklığı, izni haber verme ve anlık
+     işlerle planın şaşması tek maddede. Yönetici formlarındaki "örnek olma" aynı şeyleri sorduğu için mesai maddesine bağlanır. */
+  const MESAI_AD = 'Mesai saatlerine uyma (geç gelme, erken çıkma)';
+  const IZIN_AD = 'Plansız izin ve anlık işler yüzünden planın şaşması (yasal izin ve sağlık raporu sayılmaz)';
+  const B_MESAI = {
+    tek: ['Yıl boyunca tek bir sabah bile geç kalmadı; günü erken bitirdiği veya mesai içinde habersiz kaybolduğu olmadı; iş erken biterse ofisi arayıp yeni iş ister', 'Geç kalması veya günü erken bırakması yılda 1–2 kezi geçmez ve önceden haber verir; iş erken bitince verilen işi alır', 'Ayda bir kadar geç kalır ya da işi erken bitirip haber vermeden günü kapatır', 'Ayda 2–3 kez geç kalır, günü erken bitirir veya nerede olduğu bilinmez; günün işleri sarkar, uyarılmıştır', 'Geç gelmesi ve habersiz erken bırakması olağandır; uyarılara rağmen düzelmez'],
+    ofis: ['Yıl boyunca tek bir gün bile geç kalmadı; mesai bitmeden çıktığı veya iş yerinden habersiz ayrıldığı tek bir an olmadı', 'Geç kalması veya erken çıkması yılda 1–2 kezi geçmez; önceden haber verir, işini devrederek çıkar', 'Ayda bir kadar geç kalır veya erken çıkar; haber verir ama işi ertesi güne kalır', 'Ayda 2–3 kez geç kalır, erken çıkar veya mesai içinde ortadan kaybolur; uyarılmıştır', 'Geç gelmesi, erken çıkması ve habersiz kaybolması olağandır; uyarılara rağmen sürer'],
+    yon: ['Yıl boyunca tek bir gün bile geç kalmadı, mesai bitmeden çıkmadı; her sabah ekibinden önce işinin başındadır', 'Geç kalması veya erken çıkması yılda 1–2 kezi geçmez; önceden bildirir, yerine bakacak kişiyi belirler', 'Yılda 3–5 kez geç kalır veya erken çıkar; haber verir ama o saatlerde ekip karar için bekler', 'Ayda bir kadar geç kalır, erken çıkar ya da nerede olduğu bilinmez; ekip ve müşteri onu arar', 'Geç gelmesi, erken çıkması ve habersiz kaybolması olağandır; ekibine kötü örnek olur'],
+  };
+  const B_IZIN = {
+    tek: ['Yıl boyunca ek izin kullanmadı, yıllık iznini en az iki hafta önce ve sakin döneme göre istedi; kendi izni veya anlık işi yüzünden tek bir servis ya da randevu kaymadı', 'Ek izni yılda 1–2 günü geçmez ve en az bir hafta önce ister; kendi işi yüzünden plan değişmesi yılda 1–2 kezi geçmez', 'Yılda 3–5 gün ek veya saatlik izin kullanır; ara sıra son güne bırakır veya anlık işi çıkar, o günün servisi kaydırılır', 'Neredeyse her ay son anda izin ister veya anlık işi çıkar; servis planı yeniden yapılır, müşteri randevusu ertelenir', 'Habersiz gelmediği veya yoğun dönemde izne çıktığı olur; servis planı onun yüzünden sürekli bozulur'],
+    ofis: ['Yıl boyunca ek izin kullanmadı, yıllık iznini en az iki hafta önce ve sakin döneme göre istedi; kendi izni veya anlık işi yüzünden tek bir iş ya da teslim tarihi kaymadı', 'Ek izni yılda 1–2 günü geçmez, en az bir hafta önce ister ve işini devreder; kendi işi yüzünden plan değişmesi yılda 1–2 kezi geçmez', 'Yılda 3–5 gün ek veya saatlik izin kullanır; ara sıra son güne bırakır veya anlık işi çıkar, o günün işleri kayar', 'Neredeyse her ay son anda izin ister veya anlık işi çıkar; işi başkasına kalır, bekleyenler etkilenir', 'Habersiz gelmediği veya yoğun dönemde izne çıktığı olur; planı sürekli bozulur, ona güvenerek plan yapılamaz'],
+    yon: ['Yıl boyunca ek izin kullanmadı, yıllık iznini en az iki hafta önce ve vekilini belirleyerek istedi; kendi izni, anlık işi veya son dakika kararı yüzünden ekibin tek bir planı kaymadı', 'Ek izni yılda 1–2 günü geçmez, en az bir hafta önce bildirir ve vekil bırakır; kendisi yüzünden plan kayması yılda 1–2 kezi geçmez', 'Yılda 3–5 gün ek veya saatlik izin kullanır; ara sıra son gün haber verir veya anlık kararıyla ekibin planını değiştirir', 'Ayda bir kadar son anda izne çıkar ya da anlık işiyle planı bozar; ekip karar bekler, randevular kayar', 'Habersiz gelmediği olur; plan kendi anlık işleri yüzünden sürekli değişir, bölüm çoğu zaman onsuz yürür'],
+  };
+  const OFIS_M5 = 'İşlerini planlayıp zamanında tamamlıyor; izni veya anlık işleriyle planı bozmuyor, mesaide işine odaklanıyor mu?';
+  const OFIS_M4 = 'Üstlendiği işi sonuçlandırıyor; mesai saatlerine ve kurallara uyuyor mu?';
+  const YON = {
+    m4: 'Üstlendiği işi sonuçlandırıyor; mesai saatlerine ve kurallara ekibinden önce kendisi uyuyor mu?', m5: OFIS_M5,
+    k1: 'Ekibi, müşteriler ve üst yönetimle iletişimi nasıl; kendisine ulaşılabiliyor mu?',
+    y1: 'Ekibini ortak hedefe yönlendirip motive edebiliyor, adil davranıp güven veriyor mu?',
+  };
+  const SORULAR = {
+    tek: { m4: 'İşini, aracını ve takımını sahipleniyor; mesai saatlerine, kurallara ve iş güvenliğine uyuyor mu?', m5: 'Servisini planlıyor; izni veya anlık işleriyle planı bozmuyor; zamanını ve evrakını düzenli yönetip işine odaklanıyor mu?', k1: 'Müşteriyle, ofisle ve arkadaşlarıyla iletişimi nasıl; sahadayken kendisine ulaşılabiliyor mu?' },
+    mt: { m4: OFIS_M4, m5: OFIS_M5, k1: 'Müşteriyle, teknisyenlerle ve diğer bölümlerle iletişimi nasıl; kendisine ulaşılabiliyor mu?' },
+    mi: { m4: OFIS_M4, m5: OFIS_M5, k1: 'Müşteriyle yazışması; depo, finans ve kargoyla bilgi akışı nasıl; kendisine ulaşılabiliyor mu?' },
+    oto: { m4: OFIS_M4, m5: OFIS_M5, k1: 'Müşteriye ve teknisyene anlatımı nasıl; kendisine ulaşılabiliyor mu?' },
+    yon: YON, mud: YON,
+  };
+  for (const [f, s] of Object.entries(SORULAR)) {
+    const t = f === 'tek' ? 'tek' : s.y1 ? 'yon' : 'ofis';
+    BIRLESIM.push(
+      { v: 2, f, k: 'm4.x', x: s.y1 ? ['m4.y', 'y1.x'] : ['m4.y'], n: MESAI_AD, o: B_MESAI[t], s: s.y1 ? { y1: { q: s.y1 } } : {} },
+      { v: 2, f, k: 'm5.x', x: ['m4.z', 'k1.x'], n: IZIN_AD, o: B_IZIN[t], s: { m4: { q: s.m4 }, m5: { q: s.m5 }, k1: { q: s.k1 } } });
+  }
+  // Yöneticimi Değerlendir
+  BIRLESIM.push(
+    { v: 2, f: 'up', k: 'u9.p', x: ['u9.q'], n: 'Mesaiye uyum ve işinin başında olma',
+      o: ['İşe her gün zamanında gelir, mesai bitmeden çıkmaz ve hep işinin başındadır; geç geldiğine, erken çıktığına veya özel işiyle meşgul olduğuna bir kez bile tanık olmadım', 'Geç gelmesi, erken çıkması veya yerinde bulamamam çok nadirdir (yılda 1–2 kez)', 'Ara sıra geç gelir, erken çıkar veya yerinde bulamam (ayda bir kadar)', 'Sık sık geç gelir, erken çıkar veya yerinde yoktur (ayda birkaç kez)', 'Mesai saatlerine uymaz; çoğu zaman nerede olduğunu bilmeyiz'] },
+    { v: 2, f: 'up', k: 'u4.q', x: ['u9.r'], n: 'Planın önceden bildirilmesi ve son anda değişmemesi',
+      o: ['Planı her zaman önceden ve net bildirir, kendi anlık işi yüzünden değiştirmez; yıl boyunca işimi son anda öğrendiğim veya planımın onun yüzünden bozulduğu tek bir gün olmadı', 'Planı en az bir gün önceden bildirir; son anda öğrendiğim veya onun yüzünden değişen gün yılda 1–2 kezi geçmez', 'Planı bildirir; ayda bir kadar işimi sabah öğrenirim veya onun anlık işi yüzünden planım değişir', 'Plan sık sık değişir veya geç bildirilir; işimi çoğu zaman sabah öğrenirim', 'Plan yoktur, onun günlük işlerine göre sürekli değişir; ertesi gün ne yapacağımı bilemem'],
+      s: { u4: { q: 'İşleri dengeli dağıtıp planı zamanında bildiriyor ve son anda değiştirmiyor mu?' }, u9: { q: 'Yöneticiniz mesai saatlerine ve işinin başında olmaya ne kadar özen gösteriyor?' } } });
+
+  birlestir.tur = 2;   // BIRLESIM'in son turu
   /* Birleştirmeleri verilen formlara uygular; değişen satır sayısını döndürür. Kullanıcının sildiği soru ve maddeler atlanır.
-     yalnizIz: sadece off / from işaretleri (cümlelere dokunmaz). Güncellenmemiş bir cihazdan ayar kaydedilirse madde işaretleri
-     silinir; daha önce birleştirilmiş veride bu, uygulamanın bunu fark edip işaretleri geri koyması için kullanılır. */
-  function birlestir(forms, yalnizIz) {
+     done: veride daha önce uygulanmış tur (settings.birlesim). O turlardaki satırlarda yalnız off / from işaretleri konur,
+     cümlelere dokunulmaz: güncellenmemiş bir cihazdan ayar kaydedilirse madde işaretleri silinir, böylece geri konabilir. */
+  function birlestir(forms, done) {
     let n = 0;
     for (const u of BIRLESIM) {
+      const yalnizIz = (u.v || 1) <= (+done || 0);
       const f = forms && forms[u.f]; if (!f || !Array.isArray(f.sections)) continue;
       const Q = {};
       for (const s of f.sections) for (const it of (s.items || [])) Q[it.id] = it;
@@ -938,7 +982,7 @@
       settings: {
         company: 'YILMAZ MAKİNE A.Ş.', appTitle: 'Yıllık Performans Değerlendirme', year: year,
         formNo: 'İK/FR/012', logo: '', upFormId: 'up',
-        birlesim: 1,      // tekrar eden sorular birleştirilmiş (aşağıda BIRLESIM)
+        birlesim: birlestir.tur, // tekrar eden sorular birleştirilmiş (yukarıda BIRLESIM)
         scheme: 2,        // "kim kimi değerlendirir" düzeni (Aralık 2026): aşağıdaki görev tanımlarındaki noSelf / upBy / upFormId alanları
         // İK ölçeği: harf → değer.  hr: toplam puanda yetkinlik / görev tanımı ağırlığı (kanaat notu formdaki üst sınır kadar eklenir).
         scale: { A: 95, B: 82, C: 62, D: 37, E: 13 },
@@ -985,5 +1029,6 @@
     };
   }
   seed.birlestir = birlestir;
+  seed.tur = birlestir.tur;
   return seed;
 });
