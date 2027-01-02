@@ -33,7 +33,7 @@ const GH = window.PDGh ? PDGh.device({ get: k => LS.get(k, null), set: (k, v) =>
 const GH_QUIET = 20000, GH_GAP = 300000, GH_MAX = 360000, GH_POLL = 120000;
 /* Sürüm numarası: her yayında bir artar ve sw.js'teki önbellek adıyla ("pd-v" + aynı sayı) BİRLİKTE değiştirilir. Ekranda "v12" gibi
    görünür; uygulama, yayındaki sw.js'e bakarak daha yeni bir sürüm olup olmadığını kendisi denetler (aşağıda: checkVersion). */
-const VERSION = 24;
+const VERSION = 25;
 const verTxt = () => 'v' + VERSION;
 
 /* ---------- Altyapı ---------- */
@@ -234,7 +234,8 @@ const HALF = ['AB', 'BC', 'CD', 'DE'];      // görev tanımında iki ifadenin a
    değerlendirilen kişinin görevine bağlı kısa form (yönetici, otomasyon sorumlusu, bölüm müdürü…). c: ayarlar (taslak da olabilir). */
 function formOf(c, type, aboutId) {
   const p = c.people.find(x => x.id === aboutId);
-  return type === 'up' ? C.upForm(c, p) : c.forms[(c.roles.find(r => r.id === (p && p.roleId)) || {}).formId];
+  // birleştirilip artık sorulmayan maddeler ekrana gelmez (eski yanıtları kayıtlarda durur)
+  return C.activeForm(type === 'up' ? C.upForm(c, p) : c.forms[(c.roles.find(r => r.id === (p && p.roleId)) || {}).formId]);
 }
 const formFor = (type, aboutId) => formOf(cfg(), type, aboutId);
 function getRec(type, about, by) {
@@ -369,11 +370,11 @@ const st0 = () => (S ? S.cfg.settings : BOOT.settings);
 /* Soruların maddeleri çekirdekten gelir: her madde { id, n (ad), o: [A..E ifadeleri] }; her biri ayrı seçilir.
    ansOf: bir kaydın o sorudaki yanıtları { maddeId: yanıt }. Yetkinlik sorularında yanıt A–E'dir; görev tanımı sorularında (gor)
    iki ifadenin arası için ara puanlar da geçerlidir (AB = 3,5 …). Eski kayıtlardaki tek harf, sorunun tüm maddelerine uygulanır. */
-const mds = it => C.maddeler(it);
+const mds = it => C.active(it);
 const isGor = (form, sec) => !!form && form.kind !== 'up' && sec.kind === 'gor';
 function ansOf(rec, it, gor) {
-  const a = rec && rec.ans ? rec.ans[it.id] : null, out = {};
-  for (const m of mds(it)) { const L = typeof a === 'string' ? a : (a && a[m.id]); if (LTR.includes(L) || (gor && HALF.includes(L))) out[m.id] = L; }
+  const out = {};
+  for (const m of mds(it)) { const L = C.letter(rec, it, m, gor); if (L) out[m.id] = L; }   // birleşik maddede eski yanıtlar da hesaba katılır
   return out;
 }
 const findItem = (form, id) => { for (const s of form.sections) for (const it of s.items) if (it.id === id) return [it, s]; return [null, null]; };
@@ -607,7 +608,7 @@ function vHome() {
     else if (S.gh && S.gh.root && cfg().people.some(p => p.active && p.id !== me.id && !p.hasPin)) h += '<div class="note info"><b>Sıradaki adım:</b> personelinizin uygulamaya girebilmesi için kişisel bağlantılarını üretip gönderin. <button class="link" data-a="topersonel">Yönetim › Personel’i aç</button></div>';
   }
   if (lock) h += '<div class="note ok"><b>Değerlendirmeleriniz imzalandı ve gönderildi</b> (' + fdate(subOf(me.id).signedAt) + '). Formlar kilitlidir; ' + (isAdmin() ? 'değişiklik gerekiyorsa Yönetim › Genel bakış’ta kendi adınıza dokunup imzanızı kaldırabilirsiniz.' : 'değişiklik gerekiyorsa bölüm müdürünüze başvurun.') + '</div>';
-  h += schemeNote();
+  h += schemeNote() + birlesimNote();
   // Bölüm müdürünün benimle paylaştığı değerlendirme (salt okunur)
   for (const z of (S.shared || [])) {
     const r = z.rec, f = formFor('down', me.id); if (!f || r.year !== year() || r.about !== me.id) continue;
@@ -989,7 +990,7 @@ function aOzet() {
   const nSigned = ppl.filter(p => signed(p.id)).length, nDone = d.pairs.filter(x => { const sc = ozScore(x); return !!(sc && sc.complete); }).length;
   const cols = d.groups.filter(g => d.pairs.some(x => x.type !== 'self' && g.ids.includes(d.rid(got ? x.by : x.about))));
   let h = '<div class="row" style="margin:6px 0 14px"><div><h1 style="font-size:20px">' + year() + ' değerlendirme durumu</h1><p style="color:var(--mute);font-size:14px">' + nDone + ' / ' + d.pairs.length + ' değerlendirme tamamlandı · ' + nSigned + ' / ' + ppl.length + ' kişi formlarını imzalayıp gönderdi</p></div><span class="sp"></span><button class="btn ghost sm" data-a="csv">Excel\'e aktar (CSV)</button></div>';
-  h += schemeNote();
+  h += schemeNote() + birlesimNote();
   h += showBar(d.pairs.filter(x => x.type !== 'up' && (x.type === 'self' || x.by !== S.me.id)).map(x => [evKey(x.type === 'self', x.by), evLabel(x.type === 'self', x.by)]));
   h += '<div class="row" style="margin-bottom:10px"><div class="seg"><button class="' + (got ? '' : 'on') + '" data-a="ozview" data-v="gave">Kim, kime puan verdi</button><button class="' + (got ? 'on' : '') + '" data-a="ozview" data-v="got">Kim, kimden puan aldı</button></div><span class="sp"></span>' + viewBtn() + '</div>';
   // Gizlenen kişi: satırı çizilmez; başkasının hücresinde adı (puan verilen ya da aşağıdan yukarı puan veren olarak) geçmez
@@ -1062,7 +1063,7 @@ function vPerson() {
       (hr ? 'Harfin yanındaki küçük harfler, sorunun maddelerine soldan sağa verilen yanıtlardır (maddeler aynı harfi aldıysa gösterilmez). Öz değerlendirmede kanaat notu yoktur; toplamı, kanaat notu hariç 100 üzerinden puandır.' : 'Harfler, sorunun altında yazılı maddelere soldan sağa karşılık gelir.') + '</p></div>';
   }
   // Aşağıdan yukarı değerlendirmeler (kısa form): yöneticiyi / otomasyon sorumlusunu ekibi, bölüm müdürünü bütün çalışanlar değerlendirir.
-  const uf = C.upForm(cfg(), p);
+  const uf = C.activeForm(C.upForm(cfg(), p));
   if (ups.length && uf) {
     const boss = !!roleOf(p).admin, scl = st().scale, low = [], pidx = id => cfg().people.findIndex(x => x.id === id);
     ups.sort((a, b) => pidx(a.by) - pidx(b.by));                // sütunlar personel listesindeki sırayla
@@ -1117,6 +1118,11 @@ const schemeDue = () => {
   return !!(R('mud') && R('mud').admin && R('yon') && R('oto'));
 };
 const schemeNote = () => schemeDue() ? '<div class="note info"><b>Yeni değerlendirme düzeni hazır.</b> “Kim kimi değerlendirir” çizelgeniz tek dokunuşla uygulanır: otomasyon sorumlusu ekibi değerlendirir; ekip otomasyon sorumlusunu, herkes bölüm müdürünü kısa bir formla değerlendirir; bölüm müdürü öz değerlendirme yapmaz. <button class="btn sm" data-a="scheme" style="margin:6px 0 0 4px">Düzeni uygula</button></div>' : '';
+/* Aynı şeyi soran soruların birleştirilmesi (Ocak 2027, bkz. seed.js › BIRLESIM). Yalnızca ilgili sorular değişir, eski yanıtlar
+   silinmez. Uygulandığında settings.birlesim = 1 olur; uyarı ancak birleştirme işaretleri sonradan kaybolursa (güncellenmemiş bir
+   cihazdan ayar kaydedilmişse) yeniden çıkar ve o zaman cümlelere dokunmadan yalnız işaretler geri konur. */
+const birlesimDue = () => !!S && canDelRec() && PDSeed.birlestir(C.clone(cfg().forms), st().birlesim === 1) > 0;
+const birlesimNote = () => birlesimDue() ? '<div class="note info"><b>Tekrar eden sorular için birleştirme hazır.</b> Kalkan maddeler gizlenir, eski cevaplar silinmez. İmzalanmış bir formun bugünkü hâlini saklamak isterseniz önce PDF’ini alın. <button class="btn sm" data-a="birlesim" style="margin:6px 0 0 4px">Soruları birleştir</button></div>' : '';
 function schemeApply(c) {
   const seed = seed0(), R = id => c.roles.find(r => r.id === id), low = ['tek', 'mt', 'mi'].filter(R), uniq = a => a.filter((x, i) => a.indexOf(x) === i);
   C.upNorm(c);                                                   // eski düzendeki "bağlı olduğu yöneticiyi değerlendirir" bilgisi kaybolmasın
@@ -1184,28 +1190,32 @@ function aFormlar() {
       '<p class="foot" style="text-align:left">Bu kısa form İK formu değildir; “değerlendireni değerlendir” adımında kullanılır (kimin için kullanılacağı Görevler sekmesinden seçilir): her sorunun puanı maddelerinin ortalamasıdır; bölümler ağırlıklarıyla (toplam <b>' + sum + '</b>) ortalanır. ' + harf + '.</p></div>';
   } else {
     // İK standardı: toplam = yetkinlik × %aY + görev tanımı × %aG + kanaat notu (üst sınır bu formda, ağırlıklar Ayarlar'da)
-    const yw = f.sections.filter(s => s.kind !== 'gor').reduce((a, s) => a + s.items.reduce((b, it) => b + (+it.w || 0), 0), 0);
+    const yw = f.sections.filter(s => s.kind !== 'gor').reduce((a, s) => a + s.items.reduce((b, it) => b + (it.off ? 0 : +it.w || 0), 0), 0);
     const km = Math.max(0, Math.min(100, +f.kanaatMax || 0)), wY = f.sections.some(s => s.kind !== 'gor') ? Math.max(0, +hrw.yet || 0) : 0, wG = f.sections.some(s => s.kind === 'gor') ? Math.max(0, +hrw.gor || 0) : 0, share = (wY + wG) || 1;
     h += '<div class="ecard"><div class="fg"><div><label>Form adı</label><input type="text" data-bind="' + base + '.name" value="' + esc(f.name) + '"></div><div><label>Kanaat notu (en fazla puan)</label><input type="number" min="0" max="50" data-bind="' + base + '.kanaatMax" data-num value="' + esc(f.kanaatMax) + '"></div></div>' +
       '<p class="foot" style="text-align:left">İK standardı: <b>Toplam = Yetkinlik × %' + fnum((100 - km) * wY / share, 1) + ' + Görev tanımı × %' + fnum((100 - km) * wG / share, 1) + ' + Kanaat notu (en çok ' + fnum(km) + ')</b>. ' +
       'Yetkinlik ağırlıkları toplamı: <b>' + fnum(yw) + '</b>' + (yw === 100 ? '' : ' – İK formunda 100’dür; farklı bırakırsanız ağırlıklar kendi aralarında oranlanır') + '. ' + harf + ' (Ayarlar sekmesinden değişir).</p></div>';
   }
+  // Birleştirilip kalkan soru ve maddeler (off) burada da gösterilmez; dizideki sıraları korunur.
   f.sections.forEach((sec, si) => {
-    const sb = base + '.sections.' + si, gor = !up && sec.kind === 'gor', sw = sec.items.reduce((a, it) => a + (+it.w || 0), 0);
+    let no = 0;
+    const sb = base + '.sections.' + si, gor = !up && sec.kind === 'gor', sw = sec.items.reduce((a, it) => a + (it.off ? 0 : +it.w || 0), 0);
     h += '<div class="ecard"><div class="fg"><div><label>Bölüm başlığı</label><input type="text" data-bind="' + sb + '.title" value="' + esc(sec.title) + '"></div>' +
       (up ? '<div><label>Bölüm ağırlığı</label><input type="number" min="0" data-bind="' + sb + '.weight" data-num value="' + esc(sec.weight) + '"></div>'
         : '<div><label>Bölüm türü</label><select data-bind="' + sb + '.kind" data-re><option value="yet"' + (gor ? '' : ' selected') + '>Yetkinlik – harf × ağırlık</option><option value="gor"' + (gor ? ' selected' : '') + '>Görev tanımı – 0–4 puan</option></select></div>') + '</div>' +
       (up ? '' : '<p class="hint" style="margin:8px 0 0">' + (gor ? 'Görev tanımı grubu: her soru 0–4 puan alır; grubun puanı sorularının, görev tanımı puanı grupların ortalamasıdır.' : 'Yetkinlik bölümü: her soru bir harf alır ve ağırlığıyla çarpılır. Bu bölümün ağırlık toplamı: <b>' + fnum(sw) + '</b>.') + '</p>') + '<div style="margin-top:12px">';
     sec.items.forEach((it, ii) => {
+      if (it.off) return;
       const ib = sb + '.items.' + ii;
-      h += '<details class="it" data-id="' + it.id + '"' + (V.open[it.id] ? ' open' : '') + '><summary>' + (ii + 1) + '. ' + esc(it.t || '(başlıksız)') + '<small>' + it.m.length + ' madde · ' + (gor ? '0–4 puan' : 'ağırlık ' + esc(it.w)) + '</small></summary><div class="body"><div class="fg"><div><label>Başlık</label><input type="text" data-bind="' + ib + '.t" value="' + esc(it.t) + '"></div>' +
+      let mk = 0;
+      h += '<details class="it" data-id="' + it.id + '"' + (V.open[it.id] ? ' open' : '') + '><summary>' + (++no) + '. ' + esc(it.t || '(başlıksız)') + '<small>' + C.active(it).length + ' madde · ' + (gor ? '0–4 puan' : 'ağırlık ' + esc(it.w)) + '</small></summary><div class="body"><div class="fg"><div><label>Başlık</label><input type="text" data-bind="' + ib + '.t" value="' + esc(it.t) + '"></div>' +
         (gor ? '' : '<div><label>Ağırlık</label><input type="number" min="0" data-bind="' + ib + '.w" data-num value="' + esc(it.w) + '"></div>') + '</div>' +
         '<div style="margin:8px 0"><label class="lbl">' + (gor ? 'Görev (İK formunda yazan görev cümlesi)' : 'Soru') + '</label><textarea rows="2" data-bind="' + ib + '.q">' + esc(it.q) + '</textarea></div>' +
         '<span class="lbl" style="margin-top:12px">Maddeler</span><p class="hint">' +
         (gor ? 'Bir maddenin beş ifadesi sırasıyla 4, 3, 2, 1 ve 0 puandır; değerlendiren iki ifadenin arasında kalırsa ara puan (3,5 · 2,5 · 1,5 · 0,5) verebilir. Görevin puanı maddelerinin ortalamasıdır.'
           : up ? 'Her madde ayrı seçilir ve ayrı puanlanır; sorunun puanı maddelerinin ortalamasıdır.' : 'Her madde ayrı seçilir; sorunun harfi maddelerinin ortalamasından çıkar (örn. B ve C → C).') +
         ' Bir maddenin beş ifadesi aynı konuyu anlatmalı, yalnızca düzeyi değişmelidir. En üst ifade (' + (gor ? '4 puan' : 'A') + ') neredeyse ulaşılmaz düzeyi anlatır: yıl boyunca tek bir istisnası olmayan, örnek gösterilen kişi. İfadeleri boş bırakırsanız seçenek olarak düzey adları (' + esc(D.settings.levels.A) + ' … ' + esc(D.settings.levels.E) + ') görünür.</p><div class="crits">' +
-        it.m.map((m, k) => '<div class="crit"><div class="crh"><span class="cn">' + (k + 1) + '</span><input type="text" placeholder="Madde adı (örn. Hata sıklığı)" data-bind="' + ib + '.m.' + k + '.n" value="' + esc(m.n) + '"><button class="btn ghost sm" data-a="delcrit" data-s="' + si + '" data-i="' + ii + '" data-k="' + k + '">Sil</button></div>' +
+        it.m.map((m, k) => m.off ? '' : '<div class="crit"><div class="crh"><span class="cn">' + (++mk) + '</span><input type="text" placeholder="Madde adı (örn. Hata sıklığı)" data-bind="' + ib + '.m.' + k + '.n" value="' + esc(m.n) + '"><button class="btn ghost sm" data-a="delcrit" data-s="' + si + '" data-i="' + ii + '" data-k="' + k + '">Sil</button></div>' +
           LTR.map((L, oi) => '<div class="optrow"><span class="gr ' + L + '">' + (gor ? C.PTS[L] : L) + '</span><textarea rows="2" data-bind="' + ib + '.m.' + k + '.o.' + oi + '">' + esc(m.o[oi] || '') + '</textarea></div>').join('') + '</div>').join('') +
         '</div><div class="row" style="margin:0 0 14px"><button class="btn ghost sm" data-a="addcrit" data-s="' + si + '" data-i="' + ii + '">+ Madde ekle</button></div>' +
         '<div class="row"><button class="btn ghost sm" data-a="mvitem" data-s="' + si + '" data-i="' + ii + '" data-d="-1">↑ Yukarı</button><button class="btn ghost sm" data-a="mvitem" data-s="' + si + '" data-i="' + ii + '" data-d="1">↓ Aşağı</button><span class="sp"></span><button class="btn ghost sm" data-a="delitem" data-s="' + si + '" data-i="' + ii + '">Soruyu sil</button></div></div></details>';
@@ -1486,13 +1496,17 @@ const A = {
   pick(el) {
     const c = evalCtx(); if (c.ro) return;
     const [it, sec] = findItem(c.form, el.dataset.q); if (!it) return;
-    const gor = isGor(c.form, sec), mid = el.dataset.m, v = el.dataset.v, rec = c.rec, ms = mds(it), a = ansOf(rec, it, gor);
-    if (!LTR.includes(v) && !(gor && HALF.includes(v))) return;
-    const wasDone = ms.every(m => a[m.id]);
-    if (a[mid] === v) delete a[mid]; else a[mid] = v;          // aynı seçeneğe tekrar basmak seçimi kaldırır
-    if (Object.keys(a).length) rec.ans[it.id] = a; else delete rec.ans[it.id];
+    const gor = isGor(c.form, sec), mid = el.dataset.m, v = el.dataset.v, rec = c.rec, ms = mds(it), m = ms.find(x => x.id === mid);
+    if (!m || (!LTR.includes(v) && !(gor && HALF.includes(v)))) return;
+    const before = ansOf(rec, it, gor), wasDone = ms.every(x => before[x.id]);
+    // Yalnızca dokunulan maddenin yanıtı değişir: birleştirilip artık sorulmayan maddelerin eski yanıtları yerinde kalır.
+    const prev = rec.ans[it.id];
+    const store = typeof prev === 'string' ? Object.fromEntries((it.all || ms.map(x => x.id)).map(k => [k, prev])) : Object.assign({}, prev);
+    if (before[mid] === v) delete store[mid]; else store[mid] = v;          // aynı seçeneğe tekrar basmak seçimi kaldırır
+    if (m.from) (rec.mg = rec.mg || {})[it.id + '.' + mid] = 1;             // birleşik maddede yeni seçim geçerlidir
+    if (Object.keys(store).length) rec.ans[it.id] = store; else delete rec.ans[it.id];
     putRec(rec); persist();      // şık seçimi beklemeden cihaza yazılır
-    const card = $('#q-' + it.id), mb = el.closest('.mb'), done = ms.every(m => a[m.id]);
+    const a = ansOf(rec, it, gor), card = $('#q-' + it.id), mb = el.closest('.mb'), done = ms.every(x => a[x.id]);
     $$('.opt,.hb', mb).forEach(b => b.classList.toggle('sel', b.dataset.v === a[mid]));
     const hc = $('.half .mtd.my', mb); if (hc) hc.innerHTML = HALF.includes(a[mid]) ? '<i class="' + a[mid][0] + '">' + fnum(C.PTS[a[mid]]) + '</i>' : '';
     card.classList.toggle('ans', done);
@@ -1534,7 +1548,7 @@ const A = {
     let eksik = '', temiz = false;
     Object.values(D.forms).forEach(f => (f.sections || []).forEach(s => (s.items || []).forEach(it => {
       C.normItem(it);
-      for (let k = it.m.length - 1; k >= 0 && it.m.length > 1; k--) if (!it.m[k].n.trim() && it.m[k].o.every(t => !t.trim())) { it.m.splice(k, 1); temiz = true; }
+      for (let k = it.m.length - 1; k >= 0 && C.active(it).length > 1; k--) if (!it.m[k].n.trim() && it.m[k].o.every(t => !t.trim())) { it.m.splice(k, 1); temiz = true; }
       if (!eksik && it.m.some(m => { const n = m.o.filter(t => t.trim()).length; return n > 0 && n < 5; })) eksik = f.name + ' › ' + (it.t || 'başlıksız soru');
     })));
     if (eksik && !(await ask('“' + eksik + '” sorusunda bir maddenin bazı düzeyleri boş bırakılmış; boş düzeylerde yalnızca düzey adı görünür. Yine de kaydedilsin mi?', 'Yine de kaydet'))) { if (temiz && D) render(true); return; }
@@ -1623,7 +1637,7 @@ const A = {
   addcrit(el) { const it = D.forms[V.fid].sections[+el.dataset.s].items[+el.dataset.i]; it.m.push({ id: 'm' + C.rnd(2), n: '', o: ['', '', '', '', ''] }); touch(); render(true); },
   async delcrit(el) {
     const it = D.forms[V.fid].sections[+el.dataset.s].items[+el.dataset.i], k = +el.dataset.k, m = it.m[k];
-    if (it.m.length < 2) return toast('Her soruda en az bir madde kalmalı.');
+    if (C.active(it).length < 2) return toast('Her soruda en az bir madde kalmalı.');
     if (!(await ask('“' + (m.n.trim() || (k + 1) + '. madde') + '” maddesi, beş düzeydeki ifadesiyle birlikte silinsin mi? Bu maddeye verilmiş yanıtlar da puanlamadan çıkar.', 'Evet, sil'))) return;
     if (!D || it.m[k] !== m) return;
     it.m.splice(k, 1); touch(); render(true);
@@ -1640,7 +1654,7 @@ const A = {
     if (!D || a[i] !== it) return;
     a.splice(i, 1); touch(); render(true);
   },
-  mvitem(el) { const a = D.forms[V.fid].sections[+el.dataset.s].items, i = +el.dataset.i, j = i + (+el.dataset.d); if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; touch(); render(true); },
+  mvitem(el) { const a = D.forms[V.fid].sections[+el.dataset.s].items, i = +el.dataset.i, d = +el.dataset.d; let j = i + d; while (a[j] && a[j].off) j += d; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; touch(); render(true); },
   addsec() { const f = D.forms[V.fid]; f.sections.push(f.kind === 'up' ? { id: 's' + C.rnd(3), title: 'Yeni bölüm', weight: 10, items: [] } : { id: 's' + C.rnd(3), title: 'Yeni bölüm', kind: 'yet', items: [] }); touch(); render(true); },
   async delsec(el) {
     const a = D.forms[V.fid].sections, i = +el.dataset.s, sec = a[i];
@@ -1697,6 +1711,15 @@ const A = {
     const r = await busyBtn(el, 'Uygulanıyor…', () => adminCall('saveConfig', { cfg: c, reopen: re.map(u => u.id), year: year() })); if (!r) return;
     if (r.recs) { const keep = {}; Object.keys(S.dirty).forEach(k => { if (S.recs[k]) keep[k] = S.recs[k]; }); S.recs = {}; r.recs.forEach(x => S.recs[x.k] = x); Object.assign(S.recs, keep); S.signs = r.signs || {}; }
     D = null; Ddirty = false; persist(); render(true); toast('Yeni düzen uygulandı.');
+  },
+  async birlesim(el) {
+    if (!birlesimDue() || !needSaved() || !needOnline()) return;
+    if (!(await ask('Aynı şeyi soran sorular birleştirilecek.\n\n• Kalkan maddeler silinmez, yalnızca gizlenir; eski cevaplar kayıtlarda kalır.\n• Birleşen soruların cümleleri yenilenir.\n• İki eski cevap farklıysa birleşik maddede düşük olanı sayılır.\n• Kimse formu yeniden doldurmaz; toplam puanlar biraz değişebilir.\n\nUygulansın mı?', 'Evet, birleştir'))) return;
+    if (!S || !birlesimDue()) return;
+    const c = C.clone(cfg()); PDSeed.birlestir(c.forms, c.settings.birlesim === 1); C.normForms(c.forms); c.settings.birlesim = 1;
+    persist();
+    const r = await busyBtn(el, 'Uygulanıyor…', () => adminCall('saveConfig', { cfg: c })); if (!r) return;
+    D = null; Ddirty = false; persist(); render(true); toast('Sorular birleştirildi. Eski cevaplar duruyor.');
   },
   /* Yeni sürüme geç ("yeni sürüm hazır" uyarısındaki düğme). Doldurulan formlar cihazda saklıdır; sayfa yeni sürümle yeniden açılır. */
   async update(el) {

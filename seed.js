@@ -827,6 +827,96 @@
     o = o || {};
     return { id, name, kind: 'role', kanaatMax: 10, sections: [withDis(MESLEKI(WY.mes, o.over), DIS_YON, o.over), withDis(KISISEL(WY.kis, o.over), DIS_YON, o.over), withDis(YONETIMSEL(WY.yon, o.over), DIS_YON, o.over)].concat(gorev()) };
   };
+  /* ---------- Aynı şeyi soran soruların birleştirilmesi (Ocak 2027) ----------
+     Her satır bir birleştirme: f = form, k = kalan madde ('soru.madde'), x = kalkanlar ('soru.madde' ya da bütün soru),
+     n / o = kalan maddenin yeni adı ve beş ifadesi (verilmezse olduğu gibi kalır), s = soru başlığı (t) / soru cümlesi (q) değişiklikleri.
+     Kalkanlar SİLİNMEZ (off): eski yanıtlar kayıtlarda durur, kalan madde onları da karşılar (from; core.js › letter).
+     x boş olan satırlar yalnızca cümle düzeltmesidir. Uygulamadaki canlı formlara "Soruları birleştir" düğmesi de bunu uygular. */
+  const BIRLESIM = [
+    // Teknik Servis Uzmanı
+    { f: 'tek', k: 'm4.q', x: ['k3.r'], n: 'Servis aracı ve takım (temizlik, bakım, hasar, kayıp)',
+      o: ['Aracın içi, dışı ve bagajı her gün temiz ve düzenlidir; bakımını ve takım eksiğini gününde kendisi takip eder; yıl boyunca müşteriye kirli araçla gittiği, kusurlu hasar, kayıp takım veya trafik cezası yaşadığı tek bir gün olmadı', 'Aracını temiz ve toplu tutar, bakımını ve takım eksiğini zamanında bildirir; uyarı gerekmez, kusurlu hasar veya kayıp çok nadirdir', 'Araca ve takıma genel olarak özen gösterir; yoğun dönemde araç kirli veya dağınık kalır, bakım ve eksikleri ara sıra hatırlatmak gerekir', 'Araç sık sık kirli ve dağınıktır, bakımı geciktirir; kusurlu küçük hasar, kayıp takım veya ceza sık yaşanır', 'Aracı ve takımı hor kullanır; kirlilik, hasar ve kayıp uyarılara rağmen süreklidir'],
+      s: { k3: { q: 'Kıyafeti ve kişisel bakımıyla müşteri karşısında Yılmaz Makine\'yi nasıl temsil ediyor?' } } },
+    { f: 'tek', k: 'tr2.p', x: ['tr4'],
+      o: ['Her servisin raporunu müşteriden ayrılmadan, ayrıntılı olarak WhatsApp grubunda paylaşır; yıl boyunca geç kalan veya paylaşılmayan tek bir raporu olmadı', 'Her servisin raporunu aynı gün paylaşır; ertesi güne kalan yılda birkaç kezi geçmez', 'Çoğunlukla ertesi gün paylaşır; ara sıra atlar veya kısa geçer', 'Ancak hatırlatılınca paylaşır', 'Raporu paylaşmaz'],
+      s: { tr2: { t: 'Servis Sonrası Raporun Paylaşılması', q: 'Gidilen servisler sonrası bilgilendirme raporunu yayınlamak ve servis bitiminde WhatsApp grubunda paylaşmak' } } },
+    { f: 'tek', k: 'tp1.p', x: ['tp2'],
+      o: ['Her servisten önce müşteriyi arayıp arızayı netleştirir, gereken parçayı koduyla belirler; çantası ve araç stoğu her çıkışta tamdır; yıl boyunca eksik veya yanlış parça, takım ya da ölçü aleti yüzünden uzayan tek bir servisi olmadı', 'Servislerin çoğunda gereken parçayı önceden belirler, parça ve takımını çıkmadan hazırlar; eksik yüzünden aksayan servis yılda 1–2 kezi geçmez', 'Kendisine verilen bilgiyle hazırlanır, müşteriyi aramaz; ara sıra parça veya takım eksik ya da yanlış çıkar ve iş uzar', 'Parça ihtiyacını belirlemeden çıkar; eksik parça veya takım yüzünden servisleri sık sık uzar ya da ikinci gidiş gerekir', 'Ne gerektiğini bilmeden yola çıkar; takım çantası ve parçaları sürekli eksiktir'],
+      s: { tp1: { t: 'Servise Hazırlıklı Gitme (Parça ve Takım)', q: 'Servise gitmeden önce gereken parçaları belirlemek ve tüm parça ve donanımları eksiksiz bulundurmak' } } },
+    { f: 'tek', k: 'k1.p', x: ['k3.s'], n: 'Müşteriyle konuşma ve davranış',
+      o: ['Arızayı, yapılanı ve yapılacağı müşterinin anlayacağı dille açıklar, iş yeri kurallarına uyar, şirket ve arkadaşları hakkında olumsuz tek söz etmez, en öfkeli müşteriyi bile yatıştırır; yıl boyunca tek bir şikâyet gelmedi, müşteriler adıyla onu ister', 'Yapılanı müşteriye açık ve saygılı anlatır, gergin durumda sakin kalır; müşterilerden olumlu geri bildirim gelir', 'Saygılı konuşur; açıklaması kısadır, sorulmadıkça ayrıntı vermez; hakkında şikâyet gelmez', 'Zaman zaman müşteriyle tartışır, şirketi veya arkadaşını eleştirir, laubali konuşur ya da telefonuyla oyalanır; ara sıra şikâyet gelir', 'Üslubu ve tavrı yüzünden sık sık şikâyet gelir; müşteri başka teknisyen ister'] },
+    { f: 'tek', k: 'k2.q', x: [], n: 'Arkadaşına destek', s: { k2: { q: 'Ekip arkadaşlarıyla uyumu ve yardımlaşması ne düzeyde?' } } },
+    // Müşteri Temsilcisi
+    { f: 'mt', k: 'k1.f', x: ['k3.f', 'c1.q'], s: { k3: { q: 'İş yerinde ve zor müşteri karşısında Yılmaz Makine\'yi nasıl temsil ediyor?' } } },
+    { f: 'mt', k: 'm4.p', x: ['m3.g'], s: { m3: { q: 'Açtığı kayıt, kestiği fatura ve hazırladığı belge ne kadar hatasız ve güvenilir?' } } },
+    { f: 'mt', k: 'm3.f', x: ['c3.q', 'c6.q'], n: 'Kayıt, fatura ve rapor girişi doğruluğu',
+      o: ['Yıl boyunca açtığı servis kaydında, girdiği raporda, faturasında veya sözleşmesinde tek bir hata çıkmadı; eksik raporu tamamlatmadan sisteme almaz, başkasının hatasını da yakalar', 'Hatası yılda 1–2 kezi geçmez; müşteriye veya finansa yansımadan kendisi düzeltir', 'Yılda birkaç kez düzeltme veya iade faturası gerektiren hata yapar (müşteri bilgisi, tutar, saat, parça, tarih)', 'Neredeyse her ay hata yapar; aynı hatalar tekrarlar, kayıtlarının kontrol edilmesi gerekir', 'Hata ve özensizlik süreklidir; gelir kaybına ve şikâyete yol açar, kayıtlarına güvenilmez'] },
+    // Yedek Parça ve Mikro İhracat
+    { f: 'mi', k: 'm3.f', x: ['x3.p', 'x2.p'] },
+    { f: 'mi', k: 'x8.p', x: ['x9'],
+      o: ['Her talebi aynı gün ilgili birime iletir, önceliğine göre planlar ve sonucunu müşteriye bildirir; yıl boyunca geciken, karışan veya unutulan tek bir talep olmadı', 'Talebi aynı gün veya ertesi iş günü iletir, öncelik ve termine göre planlı yürütür; geciken veya unutulan talep yılda 1–2 kezi geçmez', 'Talepleri geliş sırasıyla karşılar ve birkaç gün içinde iletir; acil talebi ayıramaz, yoğun dönemde talepler birikir', 'Talepler sık sık bir haftadan uzun bekler veya birbirine karışır; hangisinin hangi aşamada olduğunu söyleyemez', 'Talepleri iletmez ve takip etmez; ancak müşteri şikâyet edince ele alınır'],
+      s: { x8: { t: 'Taleplerin Planlanması ve Zamanında İletilmesi', q: 'Müşterilerden gelen yedek parça taleplerini zamanında iletmek, planlamak ve gerçekleştirmek' } } },
+    { f: 'mi', k: 'k1.f', x: ['k3.f'], n: 'Müşteriyle yazışma ve kurumsallık',
+      o: ['Her yazısı açık, eksiksiz, nazik ve kurumsaldır; müşteri aynı konuyu ikinci kez sormak zorunda kalmaz, yıl boyunca yazışması hakkında tek bir şikâyet gelmedi', 'Yanıtları açık, nazik ve kurumsaldır; eksik veya özensiz yanıt çok nadirdir', 'Yanıtları anlaşılırdır ama kısadır; fiyat, termin veya ödeme bilgisinden biri ya da yazım ara sıra eksik kalır', 'Yanıtları eksik, özensiz veya laubalidir; müşteri aynı soruyu birkaç kez sorar, yılda birkaç kez şikâyet gelir', 'Yazışmaları şirket imajına zarar verir; müşteri başkasıyla görüşmek ister'],
+      s: { k3: { q: 'İş yerinde ve zor durumlarda Yılmaz Makine\'yi nasıl temsil ediyor?' } } },
+    { f: 'mi', k: 'x5.p', x: [], n: 'Zamanında sevkiyat',
+      o: ['Yıl boyunca her parçayı söz verilen günde veya daha önce gönderdi; geç çıkan tek bir gönderi olmadı', 'Gönderileri söz verilen günde çıkarır; geciken gönderi yılda 1–2 kezi geçmez', 'Ayda bir kadar gönderi söz verilen tarihten geç çıkar', 'Gönderiler sık sık gecikir; müşteri tekrar tekrar sorar', 'Gönderiler sürekli gecikir veya unutulur'] },
+    // Elektrik ve Otomasyon Sorumlusu
+    { f: 'oto', k: 'o11.p', x: ['m3.g', 'o12'],
+      o: ['Her kablo, program ve yedek servis çıkışından önce hazır, test edilmiş ve günceldir; yıl boyunca kablo veya program yüzünden aksayan ya da sahada arızalı çıkan tek bir iş olmadı', 'Kabloyu ve programı çıkıştan önce hazırlayıp test eder; bu yüzden aksayan servis yılda bir ikiyi geçmez', 'Hazırlığı yapar; ara sıra son sabaha kalır, test etmeden verir veya eski sürüm çıkar', 'Kablo ve program hazırlığı sık sık geç, eksik veya hatalıdır; teknisyen sahada düzeltmek zorunda kalır', 'Kablo ve program desteği vermez; yedekler güncel değildir'],
+      s: { o11: { t: 'Servise Kablo ve Program Hazırlığı', q: 'Servise giden personele gerekli kablo ve program desteğini sağlamak (bilgisayarlara kurulum)' }, m3: { q: 'Yazılım ve parametre işleri ne kadar hatasız ve güvenilir?' } } },
+    { f: 'oto', k: 'm2.f', x: ['o1.q'], n: 'Uzaktan teşhis ve çözüm',
+      o: ['Uzaktan çözülebilecek her arızayı ilk bağlantıda, veriye (alarm geçmişi, parametre, giriş-çıkış) bakarak kök nedeniyle çözer; yıl boyunca yanlış teşhisle veya gereksiz yere gönderilen tek bir parça ya da teknisyen olmadı', 'Yazılım, parametre ve ayar arızalarının neredeyse tamamını uzaktan çözer; yanlış teşhis veya gereksiz teknisyen gönderimi yılda bir ikiyi geçmez', 'Bilinen arızaları uzaktan çözer; alışılmadık arızada deneyerek ilerler, ikinci bağlantı veya teknisyen gerekir', 'Belirtiyi giderir (yeniden başlatma, yedek yükleme), nedeni aramaz; aynı arıza tekrar eder, çoğu bağlantı serviste biter', 'Arızayı bulamaz; bağlantıları sonuçsuz kapanır'],
+      s: { m2: { q: 'Arızayı uzaktan teşhis edip çözebiliyor, sahadaki teknisyeni doğru yönlendirebiliyor mu?' } } },
+    { f: 'oto', k: 'k1.f', x: ['k3.f'], n: 'Müşteriye anlatım ve tavır (uzak bağlantıda)',
+      o: ['Arızayı, yaptığını ve müşterinin yapması gerekeni teknik olmayan dille, sabırla açıklar; şirket ve arkadaşları hakkında olumsuz tek söz etmez, en öfkeli müşteriyi bile yatıştırır; yıl boyunca tek bir şikâyet gelmedi', 'Yapılanı müşteriye açık ve saygılı anlatır, gergin durumda sakin kalır; müşterilerden olumlu geri bildirim gelir', 'Saygılı konuşur; açıklaması kısa ve tekniktir, müşteri ne yapıldığını tam anlamaz', 'Zaman zaman müşteriyi suçlar, makineyi veya teknisyeni eleştirir, soruyu geçiştirir; ara sıra şikâyet gelir', 'Üslubu ve tavrı şirket imajına zarar verir; müşteri başkasıyla görüşmek ister'],
+      s: { k3: { q: 'Görünümü ve çalışma düzeniyle Yılmaz Makine\'yi nasıl temsil ediyor?' } } },
+    // Teknik Servis Yöneticisi
+    { f: 'yon', k: 'n5.p', x: ['n5.q'], n: 'Parçanın zamanında temini',
+      o: ['Yıl boyunca her parça servis çıkışından önce hazırdı; parça yüzünden ertelenen veya ikinci kez gidilen tek bir servis olmadı', 'Parçalar servis çıkışından önce hazırdır; parça yüzünden geciken veya ikinci kez gidilen servis yılda bir ikiyi geçmez', 'Ayda bir kadar parça geç gelir; teknisyen parçayı bekler, servis ertelenir veya parça sonradan kargoyla gönderilir', 'Parça temini sık sık gecikir; teknisyen eksik parçayla yola çıkar, müşterinin makinesi bu yüzden bekler', 'Parça teminini takip etmez; servisler parça yüzünden sürekli aksar'] },
+    { f: 'yon', k: 'n6.p', x: ['n13'],
+      o: ['Formu servis kesinleşir kesinleşmez eksiksiz iletir, her seyahati önceden ve en uygun maliyetle planlar; yıl boyunca geciken form, son dakikaya kalan, aksayan veya gereksiz masraf çıkaran tek bir seyahat olmadı', 'Formu kesinleştiği hafta eksiksiz iletir, seyahati en az bir hafta önceden planlar; geç form veya son dakikaya kalan seyahat yılda bir ikiyi geçmez', 'Formu doldurur ve planlar; yılda birkaç seyahat son dakikaya kalır, bilet pahalıya alınır veya otel, vize, transfer gibi bir kalem unutulur', 'Form ve planlama sık sık geç veya eksiktir; bilet son anda alınır, seyahat tarihi kayar, gereksiz masraf çıkar', 'Formu ve planlamayı takip etmez; teknisyen işini kendisi ayarlar'],
+      s: { n6: { t: 'Yurt Dışı Seyahat Formu ve Planlaması', q: 'Yurt dışı servislerde seyahat formunu doldurup ilgili sorumluya iletmek ve seyahat işlemlerini (bilet, otel vb.) planlamak' } } },
+    { f: 'yon', k: 'y7.q', x: ['m2.g'], n: 'Kaynağını bulma ve tekrarını önleme',
+      o: ['Her sorunun asıl kaynağını ilk seferde ve veriyle (tekrar servis, şikâyet, parça gecikmesi kayıtları) belirleyip kalıcı önlem alır; yıl boyunca yanlış teşhis veya aynı nedenle tekrarlayan tek bir sorun olmadı', 'Sorunların çoğunda asıl kaynağı veriye bakarak bulur ve önlem alır; aynı sorun ikinciden sonra tekrarlamaz', 'Bilinen sorunlarda kaynağı bulur; yenisinde tahmin yürütür, ortak nedeni ancak biri gösterince görür', 'Belirtiyle uğraşır veya kişiyi suçlar; aynı sorun defalarca tekrarlar', 'Sorunun kaynağını araştırmaz'],
+      s: { m2: { q: 'Sahada ve müşteride çıkan sorunları nasıl çözüyor?' } } },
+    { f: 'yon', k: 'y4.q', x: ['n8.q'], n: 'İsabet, sahiplenme ve kendi kararıyla çözme',
+      o: ['Her sorunu büyümeden kendi kararıyla çözer; yıl boyunca verdiği her karar doğru çıktı, sonucunu üstlendi ve müdüre taşımak zorunda kaldığı tek bir konu olmadı', 'Sorunların çoğunu kendi kararıyla çözer; yanlış çıkanı kendisi düzeltip sonucunu üstlenir, müdüre yalnızca maliyet ve yetki gerektiren konuyu getirir', 'Zor konuda çözüm önerisiyle müdüre danışır; kararın sonucunu üstlenir', 'Sorunu olduğu gibi müdüre veya ekibine bırakır; öneri sunmaz, sorumluluk almaz', 'Kararları çoğunlukla sorun yaratır; sorumluluğu başkasına atar'] },
+    // Yöneticimi Değerlendir
+    { f: 'up', k: 'u1.p', x: [], n: 'İzin ve imkân dağılımı',
+      o: ['İzin ve imkânı (eğitim, şehir dışı, araç, mesai) herkese tam eşit dağıtır; yıl boyunca bu konuda tek bir haksızlık görmedim, duymadım', 'İzin ve imkân dağılımı dengelidir; yılda bir iki kez haksızlık olduğunu düşündüm, konuşunca düzeltti', 'Genelde dengelidir; izin veya imkân konusunda ara sıra aynı kişiler öne geçer', 'Bazı kişilere belirgin ayrıcalık tanır; izin ve imkânlar çoğunlukla aynı kişilere gider', 'Açıkça kayırmacılık yapar; bunu konuşmak da sonuç vermez'] },
+  ];
+  /* Birleştirmeleri verilen formlara uygular; değişen satır sayısını döndürür. Kullanıcının sildiği soru ve maddeler atlanır.
+     yalnizIz: sadece off / from işaretleri (cümlelere dokunmaz). Güncellenmemiş bir cihazdan ayar kaydedilirse madde işaretleri
+     silinir; daha önce birleştirilmiş veride bu, uygulamanın bunu fark edip işaretleri geri koyması için kullanılır. */
+  function birlestir(forms, yalnizIz) {
+    let n = 0;
+    for (const u of BIRLESIM) {
+      const f = forms && forms[u.f]; if (!f || !Array.isArray(f.sections)) continue;
+      const Q = {};
+      for (const s of f.sections) for (const it of (s.items || [])) Q[it.id] = it;
+      const M = key => { const [q, m] = key.split('.'); return Q[q] && (Q[q].m || []).find(x => x.id === m); };
+      const keep = M(u.k); if (!keep || keep.off || Q[u.k.split('.')[0]].off) continue;
+      const drops = u.x.map(k => [k, k.includes('.') ? M(k) : Q[k]]).filter(d => d[1]);
+      if (u.x.length && !drops.length) continue;
+      let changed = false;
+      const set = (o, key, v) => { if (v != null && JSON.stringify(o[key]) !== JSON.stringify(v)) { o[key] = v; changed = true; } };
+      const from = (keep.from || []).slice();
+      for (const [k, d] of drops) {
+        set(d, 'off', 1);
+        for (const id of (k.includes('.') ? [k] : (d.m || []).map(m => k + '.' + m.id))) if (!from.includes(id)) from.push(id);
+        const q = Q[k.split('.')[0]]; if ((q.m || []).every(m => m.off)) set(q, 'off', 1);   // maddesiz soru kalmasın
+      }
+      if (from.length) set(keep, 'from', from);
+      if (!yalnizIz) {
+        set(keep, 'n', u.n); set(keep, 'o', u.o && u.o.slice());
+        for (const [q, v] of Object.entries(u.s || {})) if (Q[q]) { set(Q[q], 't', v.t); set(Q[q], 'q', v.q); }
+      }
+      if (changed) n++;
+    }
+    return n;
+  }
+
   const forms = () => ({
     tek: uzman('tek', 'Teknik Servis Uzmanı (Teknisyen)', G_TEKNISYEN, { mes: MESLEKI_TEK, kis: KISISEL_TEK, dis: DIS_TEK }),
     mt: uzman('mt', 'Müşteri Temsilcisi', G_MUSTERI, { over: OVER_MT }),
@@ -839,14 +929,16 @@
     upmud: FORM_UP_MUD(),
   });
 
-  return function seed() {
+  function seed() {
     const year = new Date().getFullYear();
     const P = (id, name, roleId, title, managerId) => ({ id, name, roleId, title, sicil: '', managerId: managerId || '', active: true });
+    const F = forms(); birlestir(F);
     return {
       v: 1,
       settings: {
         company: 'YILMAZ MAKİNE A.Ş.', appTitle: 'Yıllık Performans Değerlendirme', year: year,
         formNo: 'İK/FR/012', logo: '', upFormId: 'up',
+        birlesim: 1,      // tekrar eden sorular birleştirilmiş (aşağıda BIRLESIM)
         scheme: 2,        // "kim kimi değerlendirir" düzeni (Aralık 2026): aşağıdaki görev tanımlarındaki noSelf / upBy / upFormId alanları
         // İK ölçeği: harf → değer.  hr: toplam puanda yetkinlik / görev tanımı ağırlığı (kanaat notu formdaki üst sınır kadar eklenir).
         scale: { A: 95, B: 82, C: 62, D: 37, E: 13 },
@@ -887,9 +979,11 @@
         P('p13', 'Örnek Yedek Parça Sorumlusu', 'mi', 'Yedek Parça ve Mikro İhracat Sorumlusu', 'p02'),
         P('p14', 'Örnek Mikro İhracat Uzmanı', 'mi', 'Mikro İhracat Uzmanı', 'p02'),
       ],
-      forms: forms(),
+      forms: F,
       recs: {},
       sessions: {},
     };
-  };
+  }
+  seed.birlestir = birlestir;
+  return seed;
 });

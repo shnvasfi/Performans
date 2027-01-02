@@ -82,8 +82,10 @@
       let id = str(m && m.id).replace(/[^\w-]/g, '');
       if (!id || used[id]) { id = ''; for (const ch of MIDS) if (!used[ch]) { id = ch; break; } if (!id) id = 'm' + rnd(2); }
       used[id] = 1;
-      const o = Array.isArray(m && m.o) ? m.o : [];
-      return { id, n: str(m && m.n), o: LTR.map((_, i) => str(o[i])) };
+      const o = Array.isArray(m && m.o) ? m.o : [], x = { id, n: str(m && m.n), o: LTR.map((_, i) => str(o[i])) };
+      if (m && m.off) x.off = 1;                                        // birleştirilen sorular (aşağıda)
+      if (m && Array.isArray(m.from) && m.from.length) x.from = m.from.map(str);
+      return x;
     });
     if (!it.m.length) it.m = [{ id: 'a', n: '', o: ['', '', '', '', ''] }];
     delete it.c; delete it.o;
@@ -100,6 +102,31 @@
       }
     }
     return forms;
+  }
+
+  /* ---- Birleştirilen sorular ----
+     Aynı şeyi soran maddeler birleştirildiğinde fazlası formdan SİLİNMEZ, off: 1 ile işaretlenir: ekranda ve puanda yoktur, eski
+     yanıtları kayıtlarda aynen durur. Birleşik maddedeki from: ['k3.r', …] o eski maddeleri de karşıladığını gösterir; bu maddede
+     yeniden seçim yapılana kadar (rec.mg['soru.madde']) kendi yanıtı ile eski yanıtların EN DÜŞÜĞÜ sayılır. */
+  const active = it => maddeler(it).filter(m => !m.off);
+  const given = (rec, qid, mid) => { const a = rec && rec.ans ? rec.ans[qid] : null; return typeof a === 'string' ? a : a && a[mid]; };
+  /* Bir maddenin sayılan yanıtı ('' = boş). gor: görev tanımı maddesi (ara puanlar da geçerli). */
+  function letter(rec, it, m, gor) {
+    const ok = L => typeof L === 'string' && (gor ? Object.prototype.hasOwnProperty.call(PTS, L) : LTR.includes(L));
+    let out = given(rec, it.id, m.id); if (!ok(out)) out = '';
+    if (m.from && !(rec && rec.mg && rec.mg[it.id + '.' + m.id])) for (const f of m.from) {
+      const k = f.split('.'); let L = given(rec, k[0], k[1]);
+      if (!gor && typeof L === 'string' && L.length === 2) L = L[1];   // görevdeki ara puan yetkinliğe alt harfiyle gelir
+      if (ok(L) && (!out || PTS[L] < PTS[out])) out = L;
+    }
+    return out;
+  }
+  /* Formun sorulan hâli (kaldırılanlar olmadan). Ekran, PDF ve dökümler bunu kullanır; düzenleme ekranı ve kayıtlar formun kendisini. */
+  function activeForm(f) {
+    if (!f || !Array.isArray(f.sections)) return f;
+    return Object.assign({}, f, { sections: f.sections.map(s => Object.assign({}, s, {
+      items: s.items.filter(it => !it.off).map(it => maddeler(it).some(m => m.off) ? Object.assign({}, it, { m: active(it), all: maddeler(it).map(m => m.id) }) : it),
+    })) });
   }
 
   /* ---- Puanlama: İK standardı (Performans Değerlendirme Sonuç Formu, İK/FR/012) ----
@@ -126,11 +153,11 @@
      gor = false (yetkinlik):   yalnızca A–E geçerlidir;  score = harf değerlerinin ortalaması.
      gor = true  (görev tanımı): ara puanlar da geçerlidir; pts = 0–4 puanların ortalaması. */
   function itemScore(it, rec, scale, gor) {
-    const ms = maddeler(it), a = rec && rec.ans ? rec.ans[it.id] : null, letters = [];
+    const ms = active(it), letters = [];
     let n = 0, sum = 0, pts = 0;
     for (const m of ms) {
-      const L = typeof a === 'string' ? a : (a && a[m.id]);
-      const ok = typeof L === 'string' && (gor ? Object.prototype.hasOwnProperty.call(PTS, L) : LTR.includes(L) && scale[L] != null);
+      const L = letter(rec, it, m, gor);
+      const ok = !!L && (gor || scale[L] != null);
       if (ok) { n++; if (gor) pts += PTS[L]; else sum += +scale[L]; letters.push(L); } else letters.push('');
     }
     return { n, of: ms.length, score: !gor && n ? sum / n : null, pts: gor && n ? pts / n : null, letters, done: ms.length > 0 && n === ms.length };
@@ -140,14 +167,15 @@
     let answered = 0, total = 0, qDone = 0, qTotal = 0, wsum = 0, acc = 0, psum = 0, pn = 0;
     for (const sec of form.sections) {
       let sw = 0, sa = 0, n = 0;
-      for (const it of sec.items) {
+      const its = sec.items.filter(it => !it.off);
+      for (const it of its) {
         const x = itemScore(it, rec, scale), w = +it.w || 1;
         total += x.of; answered += x.n; qTotal++; if (x.done) qDone++;
         items[it.id] = { kind: 'ort', n: x.n, of: x.of, done: x.done, letters: x.letters, w, val: x.score };
         if (x.n) { n++; sw += w; sa += x.score * w; }
       }
       const s = sw ? sa / sw : null, wt = +sec.weight || 0;
-      secs.push({ id: sec.id, title: sec.title, kind: 'ort', weight: wt, score: s, n, of: sec.items.length });
+      secs.push({ id: sec.id, title: sec.title, kind: 'ort', weight: wt, score: s, n, of: its.length });
       if (s != null) { wsum += wt; acc += s * wt; psum += s; pn++; }
     }
     const base = wsum ? acc / wsum : (pn ? psum / pn : null);
@@ -160,9 +188,10 @@
     let sumA = 0, sumPxA = 0, gSum = 0, gN = 0, hasYet = false, hasGor = false;
     for (const sec of form.sections) {
       const gor = sec.kind === 'gor';
-      const s = { id: sec.id, title: sec.title, kind: gor ? 'gor' : 'yet', n: 0, of: sec.items.length, allA: 0, sumA: 0, sumPxA: 0, score: null };
+      const its = sec.items.filter(it => !it.off);
+      const s = { id: sec.id, title: sec.title, kind: gor ? 'gor' : 'yet', n: 0, of: its.length, allA: 0, sumA: 0, sumPxA: 0, score: null };
       let pts = 0;
-      for (const it of sec.items) {
+      for (const it of its) {
         const x = itemScore(it, rec, scale, gor), w = gor ? 0 : (+it.w || 1);
         total += x.of; answered += x.n; qTotal++; if (x.done) qDone++;
         const r = items[it.id] = { kind: s.kind, n: x.n, of: x.of, done: x.done, letters: x.letters, w, avg: x.score, letter: null, deger: null, pxa: null, pts: null };
@@ -482,5 +511,5 @@
     return { err: 'Bilinmeyen işlem.' };
   }
 
-  return { handle, score, itemScore, maddeler, normItem, normForms, grade, bandOf, team, upTargets, upForm, upNorm, key, prune, sha256, hashPin, rnd, clone, LTR, PTS, GMAX, HR };
+  return { handle, score, itemScore, maddeler, active, letter, activeForm, normItem, normForms, grade, bandOf, team, upTargets, upForm, upNorm, key, prune, sha256, hashPin, rnd, clone, LTR, PTS, GMAX, HR };
 });
